@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { eligibleFollowUps, inspectLegacyCodes } from "../src/lib/pageCodeFormat";
+import { inspectLegacyCodes, parsePageCodeEdit } from "../src/lib/pageCodeFormat";
 
 let dir: string;
 beforeEach(async () => {
@@ -29,6 +29,65 @@ afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllEnvs(); f
 
 const format = { prefix: "Run-", suffix: "" };
 
+it("accepts the full code, number and part, or just a part within the notebook's format", () => {
+  const series = { prefix: "Trial.", suffix: "-raw" };
+  for (const input of ["trial.23b-raw", "23B", "b"]) {
+    expect(parsePageCodeEdit(input, series, 23)).toEqual({ code: "Trial.23B-raw", number: 23, part: 2 });
+  }
+  expect(parsePageCodeEdit("22AA", series, 23)).toEqual({ code: "Trial.22AA-raw", number: 22, part: 27 });
+  for (const input of ["", "0B", "023B", "2147483647", "Other-23B", "23 three"]) {
+    expect(parsePageCodeEdit(input, series, 23)).toBeNull();
+  }
+});
+
+it("edits a code on the same page, updates search and references, and allocates the next number correctly", async () => {
+  const store = await import("../src/lib/store");
+  const { queryOne } = await import("../src/lib/sqlite");
+  const { updateSearchIndexForPage, searchWorkspace } = await import("../src/lib/search");
+  const { suggestPageReferences } = await import("../src/lib/pageReferences");
+  store.updateNotebookPageCodes("owner", "book", format);
+  const id = store.createPage("editor", "book");
+  store.updatePage("editor", id, { title: "Instrument readings", body: "Page content" });
+  updateSearchIndexForPage(id);
+  const before = store.getPage("viewer", id);
+  const count = () => queryOne("SELECT count(*) AS n FROM pages")!.n;
+  const startCount = count();
+  const edit = (from: string, value: string) => store.updatePageCode("editor", id, from, value);
+  expect(edit("Run-24", "b")).toMatchObject({pageCode: "Run-24B", codeNumber: 24});
+  expect(edit("Run-24", "b").pageCode).toBe("Run-24B"); // retry after a lost response
+  expect(() => edit("Run-24", "25")).toThrow(/changed/);
+  expect(store.getPage("viewer", id)).toMatchObject({id, title: before.title, body: before.body, createdAt: before.createdAt});
+  expect(count()).toBe(startCount);
+  expect(searchWorkspace("viewer", "Run-24B").find(r => r.pageId === id)?.pageCode).toBe("Run-24B");
+  expect(suggestPageReferences("viewer", "Run-24B")[0]).toMatchObject({ id, title: "Run-24B Instrument readings" });
+  expect(queryOne("SELECT count(*) AS n FROM audit_events WHERE action='page.code.updated'")?.n).toBe("1");
+  const event = queryOne("SELECT actor_user_id,metadata_json FROM audit_events WHERE action='page.code.updated'");
+  expect(event?.actor_user_id).toBe("editor");
+  expect(JSON.parse(event!.metadata_json)).toEqual({oldCode: "Run-24", newCode: "Run-24B"});
+  expect(edit("Run-24B", "Run-24").pageCode).toBe("Run-24");
+  expect(edit("Run-24", "30B").pageCode).toBe("Run-30B");
+  expect(store.getPage("viewer", store.createPage("editor", "book")).pageCode).toBe("Run-31");
+  expect(store.getPage("viewer", store.createPage("editor", "book", id)).pageCode).toBe("Run-30C");
+});
+
+it("keeps codes unique, including retired codes and unconverted titles, and honors page permissions", async () => {
+  const store = await import("../src/lib/store");
+  const { queryOne } = await import("../src/lib/sqlite");
+  store.updateNotebookPageCodes("owner", "book", format);
+  const id = store.createPage("editor", "book");
+  const otherId = store.createPage("editor", "book");
+  const edit = (value: string) => store.updatePageCode("editor", id, "Run-24", value);
+  for (const code of ["Run-23B", "23A", "20", "25", "25A"]) expect(() => edit(code)).toThrow(/already in use/);
+  store.deletePage("editor", otherId);
+  expect(() => edit("25")).toThrow(/reserved/);
+  expect(() => edit("No match")).toThrow(/Use a code like/);
+  expect(() => store.updatePageCode("viewer", id, "Run-24", "B")).toThrow(/Forbidden/);
+  store.setPageLocked("owner", id, true);
+  expect(() => edit("B")).toThrow(/locked/);
+  expect(store.getPage("viewer", id).pageCode).toBe("Run-24");
+  expect(queryOne("SELECT count(*) AS n FROM audit_events WHERE action='page.code.updated'")?.n).toBe("0");
+});
+
 it("previews historical families without changing titles, dates or locks, and flags ambiguous codes", async () => {
   const store = await import("../src/lib/store");
   const { querySql } = await import("../src/lib/sqlite");
@@ -42,7 +101,7 @@ it("previews historical families without changing titles, dates or locks, and fl
   expect(rows.find(r => r.id === "compound")?.issue).toBe("Check suffix");
   expect(rows.find(r => r.id === "duplicate1")?.issue).toBe("Duplicate code");
   expect(rows.find(r => r.id === "base")?.subject).toBe("Baseline");
-  expect(eligibleFollowUps(book.pages, book.codeSeries!)).toEqual(new Set(["base", "b"]));
+  expect(rows.filter(row => !row.issue).map(row => row.id).sort()).toEqual(["b", "base"]);
   expect(() => store.createPage("editor", "book", "duplicate1")).toThrow(/unambiguous/);
   expect(snapshot()).toEqual(before);
   expect(() => store.createPage("viewer", "book")).toThrow(/Forbidden/);

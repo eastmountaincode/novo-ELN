@@ -30,7 +30,7 @@ const PAGE_SORT_OPTIONS: Array<{ key: PageSortKey; label: string }> = [
 
 const PAGE_SORT_STORAGE_KEY = "novo.pageSortKey";
 
-export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, pageMenuId, setPageMenuId, selectPage, createNewPage, followUpIds, creatingPage, canEdit, deletePage, movePage, duplicatePage, duplicatingPageId, searchTagSuggestions, collapsed, toggleCollapsed }: { selectedProject?: Project; selectedNotebook?: Notebook; selectedPage?: PageEntry; pageMenuId: string | null; setPageMenuId: (id: string | null) => void; selectPage: (project: Project, notebook: Notebook, page: PageEntry) => void; createNewPage: (sourceId?: string, seriesId?: string) => void; followUpIds: Set<string>; creatingPage: boolean; canEdit: boolean; deletePage: (page: PageEntry) => void; movePage: (page: PageEntry) => void; duplicatePage: (page: PageEntry) => void; duplicatingPageId: string; searchTagSuggestions: string[]; collapsed: boolean; toggleCollapsed: () => void }) {
+export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, pageMenuId, setPageMenuId, selectPage, createNewPage, pageCodeRevision, creatingPage, canEdit, deletePage, movePage, duplicatePage, duplicatingPageId, searchTagSuggestions, collapsed, toggleCollapsed }: { selectedProject?: Project; selectedNotebook?: Notebook; selectedPage?: PageEntry; pageMenuId: string | null; setPageMenuId: (id: string | null) => void; selectPage: (project: Project, notebook: Notebook, page: PageEntry) => void; createNewPage: (seriesId?: string) => void; pageCodeRevision: number; creatingPage: boolean; canEdit: boolean; deletePage: (page: PageEntry) => void; movePage: (page: PageEntry) => void; duplicatePage: (page: PageEntry) => void; duplicatingPageId: string; searchTagSuggestions: string[]; collapsed: boolean; toggleCollapsed: () => void }) {
   const [chosenSeries, setChosenSeries] = useState("");
   const series = selectedNotebook?.codeSeries ?? [];
   const defaultSeries = series.find(s => s.isDefault);
@@ -169,7 +169,7 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
     const notebookId = selectedNotebook?.id;
     const trimmed = notebookQuery.trim();
     const filterActive = hasSearchResultCriteria(notebookSearchFilters);
-    const searchKey = searchCacheKey({ query: trimmed, filters: notebookSearchFilters, notebookId });
+    const searchKey = pageCodeRevision + "/" + searchCacheKey({ query: trimmed, filters: notebookSearchFilters, notebookId });
     if (lastNotebookSearchKeyRef.current === searchKey) {
       setNotebookSearchLoading(false);
       setNotebookSearchApproxLoading(false);
@@ -227,7 +227,7 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
       approxController.abort();
       window.clearTimeout(timeout);
     };
-  }, [notebookQuery, notebookSearchFilters, notebookSearchOpen, selectedNotebook?.id]);
+  }, [notebookQuery, notebookSearchFilters, notebookSearchOpen, selectedNotebook?.id, pageCodeRevision]);
 
   useEffect(() => {
     if (collapsed || !selectedProject || !selectedNotebook || sortedPages.length < 2) return;
@@ -343,7 +343,7 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
         </div>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <button onClick={() => createNewPage(undefined, defaultSeries && nextSeries?.id !== defaultSeries.id ? nextSeries?.id : undefined)} disabled={creatingPage || !selectedNotebook || !canEdit} className="inline-flex h-8 items-center gap-1.5 border bg-white px-2.5 text-sm font-medium hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60" style={{ borderColor: color, color }} title={canEdit ? "Create page" : "Viewer access cannot create pages"}>
+            <button onClick={() => createNewPage(defaultSeries && nextSeries?.id !== defaultSeries.id ? nextSeries?.id : undefined)} disabled={creatingPage || !selectedNotebook || !canEdit} className="inline-flex h-8 items-center gap-1.5 border bg-white px-2.5 text-sm font-medium hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60" style={{ borderColor: color, color }} title={canEdit ? "Create page" : "Viewer access cannot create pages"}>
               {creatingPage ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
               {creatingPage ? "Creating" : "Page"}
             </button>
@@ -546,7 +546,6 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
               menuOpen={pageMenuId === page.id}
               setMenuOpen={(open) => setPageMenuId(open ? page.id : null)}
               onClick={() => selectedProject && selectedNotebook && selectPage(selectedProject, selectedNotebook, page)}
-              onFollowUp={canEdit && followUpIds.has(page.id) ? () => createNewPage(page.id) : undefined}
               onDuplicate={canEdit ? () => duplicatePage(page) : undefined}
               duplicating={duplicatingPageId === page.id}
               onMove={canEdit ? () => movePage(page) : undefined}

@@ -10,7 +10,7 @@ import { ResizeHandle } from "@/features/app/ResizeHandle";
 import { useNovoDocumentTitle } from "@/features/app/useNovoDocumentTitle";
 import { UpdateAvailableBanner } from "@/features/app/UpdateAvailableBanner";
 import { AuthView } from "@/features/auth/AuthView";
-import { eligibleFollowUps } from "@/lib/pageCodeFormat";
+import type { PageCodeUpdate } from "@/lib/pageCodeFormat";
 import { EditorPane } from "@/features/editor/EditorPane";
 import {
   cancelPageEditingSessionsRemoval,
@@ -82,6 +82,7 @@ type ProjectSelection = {
 
 export default function Home() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [pageCodeRevision, setPageCodeRevision] = useState(0);
   const [authError, setAuthError] = useState("");
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -393,7 +394,6 @@ export default function Home() {
   const selectedNotebook = selectedProject?.notebooks.find((notebook) => notebook.id === selectedNotebookId) ?? selectedProject?.notebooks[0];
   const selectedPage = selectedNotebook?.pages.find((page) => page.id === selectedPageId) ?? selectedNotebook?.pages[0];
   useNovoDocumentTitle(workspace && activeView === "project" && selectedPage ? selectedPage.title : null);
-  const followUpIds = useMemo(() => eligibleFollowUps(selectedNotebook?.pages ?? [], selectedNotebook?.codeSeries ?? []), [selectedNotebook]);
   const selectedNotebookCanEdit = canEditNotebook(workspace?.user, selectedNotebook);
   const selectedPageCanEdit = selectedNotebookCanEdit && !selectedPage?.lockedAt;
   const selectedPageCanManageLock = selectedNotebookCanEdit;
@@ -447,7 +447,7 @@ export default function Home() {
     if (!searchOpen) return;
     const trimmed = query.trim();
     const filterActive = hasSearchResultCriteria(searchFilters);
-    const searchKey = searchCacheKey({ query: trimmed, filters: searchFilters });
+    const searchKey = pageCodeRevision + "/" + searchCacheKey({ query: trimmed, filters: searchFilters });
     if (lastSearchKeyRef.current === searchKey) {
       setSearchLoading(false);
       setSearchApproxLoading(false);
@@ -505,7 +505,7 @@ export default function Home() {
       approxController.abort();
       window.clearTimeout(timeout);
     };
-  }, [query, searchFilters, searchOpen]);
+  }, [query, searchFilters, searchOpen, pageCodeRevision]);
 
   useEffect(() => {
     if (!searchOpen) return;
@@ -673,6 +673,11 @@ export default function Home() {
   const updatePage = useCallback((pageId: string, updater: PageUpdater) => {
     setWorkspace((current) => current ? updatePageInWorkspace(current, pageId, updater) : current);
   }, []);
+
+  const applyPageCode = useCallback((pageId: string, update: PageCodeUpdate) => {
+    updatePage(pageId, page => ({ ...page, ...update }));
+    setPageCodeRevision(value => value + 1);
+  }, [updatePage]);
 
   const patchPage = useCallback((pageId: string, patch: Partial<PageEntry>) => {
     updatePage(pageId, (page) => ({ ...page, ...patch }));
@@ -1064,14 +1069,14 @@ export default function Home() {
     await refreshWorkspace({ projectId: selectedProject?.id, notebookId: nameDialog.notebook.id, pageId: selectedPage?.id });
   }
 
-  async function createNewPage(sourcePageId?: string, seriesId?: string) {
+  async function createNewPage(seriesId?: string) {
     if (!selectedNotebook || !selectedNotebookCanEdit || creatingPage) return;
     setCreatingPage(true);
     try {
       const response = await fetch("/api/pages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ notebookId: selectedNotebook.id, sourcePageId, seriesId }),
+        body: JSON.stringify({ notebookId: selectedNotebook.id, seriesId }),
       });
       if (!response.ok) throw new Error((await response.json()).error || "Could not create page.");
       const body = (await response.json()) as { pageId: string; page?: PageEntry };
@@ -1193,7 +1198,7 @@ export default function Home() {
               setPageMenuId={setPageMenuId}
               selectPage={selectPage}
               createNewPage={createNewPage}
-              followUpIds={followUpIds}
+              pageCodeRevision={pageCodeRevision}
               creatingPage={creatingPage}
               canEdit={selectedNotebookCanEdit}
               deletePage={requestPageDelete}
@@ -1217,7 +1222,7 @@ export default function Home() {
                 pageLoading={!selectedPage.bodyLoaded || loadingPageId === selectedPage.id}
                 canEdit={selectedPageCanEdit}
                 canManageLock={selectedPageCanManageLock}
-                onFollowUp={selectedNotebookCanEdit && followUpIds.has(selectedPage.id) ? () => void createNewPage(selectedPage.id) : undefined}
+                onCodeSaved={applyPageCode}
                 updatePage={updatePage}
                 openSpreadsheet={openSpreadsheetModal}
                 openPresentation={setPresentationModal}

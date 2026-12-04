@@ -115,8 +115,11 @@ input:disabled {
 
 @layer components {
   .page-code-badge {
-    @apply block w-fit min-w-0 max-w-full rounded-sm border border-slate-300 bg-slate-100 font-semibold leading-tight text-slate-800;
-    padding: 0.14em 0.5em;
+    @apply block w-fit min-w-0 max-w-full rounded-sm border border-slate-200 bg-slate-100 font-semibold leading-tight text-slate-700;
+    --code-padding: 0.4em;
+    padding: 0.14em var(--code-padding);
+    /* Hang the badge in the gutter so the code and subject start on the same line. */
+    margin-inline-start: calc(-1px - var(--code-padding));
     overflow-wrap: anywhere;
   }
 

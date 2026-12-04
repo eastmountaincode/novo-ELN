@@ -2,14 +2,20 @@ import type { Notebook, PageEntry, Workspace } from "@/lib/types";
 
 export type PageUpdater = (page: PageEntry) => PageEntry;
 
+function updateSeriesNumber(notebook: Notebook, page: PageEntry) {
+  const { codeSeriesId, codeNumber } = page;
+  if (!codeSeriesId || !codeNumber || !notebook.codeSeries) return {};
+  return { codeSeries: notebook.codeSeries.map(series => series.id === codeSeriesId && codeNumber > series.lastNumber
+    ? { ...series, lastNumber: codeNumber } : series) };
+}
+
 function addPageToNotebooks(notebooks: Notebook[], page: PageEntry) {
   return notebooks.map((notebook) => {
     if (notebook.id !== page.notebookId) return notebook;
     return {
       ...notebook,
       updatedAt: page.updatedAt,
-      ...(page.codeSeriesId && notebook.codeSeries ? { codeSeries: notebook.codeSeries.map(series => series.id === page.codeSeriesId
-        ? { ...series, lastNumber: Math.max(series.lastNumber, page.codeNumber ?? 0) } : series) } : {}),
+      ...updateSeriesNumber(notebook, page),
       pages: [page, ...notebook.pages.filter((candidate) => candidate.id !== page.id)],
     };
   });
@@ -37,7 +43,7 @@ function updatePageInNotebooks(notebooks: Notebook[], pageId: string, updater: P
     const pages = [...notebook.pages];
     pages[pageIndex] = nextPage;
     changed = true;
-    return { ...notebook, pages };
+    return { ...notebook, pages, ...(nextPage.codeNumber !== currentPage.codeNumber ? updateSeriesNumber(notebook, nextPage) : {}) };
   });
   return changed ? nextNotebooks : notebooks;
 }

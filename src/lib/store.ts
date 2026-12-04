@@ -9,7 +9,7 @@ import { buildPageFinalizationPackage } from "./pageFinalizationPackage";
 import { pageSignatureMeaningOption, type PageSignatureMeaning } from "./pageSignatureMeaning";
 import { calculatePageRecordHash, stableJsonStringify, type PageRecordManifest } from "./pageRecordPackage";
 import { proofDir, uploadDir } from "./paths";
-import { adoptLegacyPageCodes, configureCodeSeries, ensurePageCodeSchema, guardIssueSql, issuePageCodeSql, lockCodeNotebookSql, pageCodeIssue, toCodeSeries } from "./pageCodes";
+import { adoptLegacyPageCodes, configureCodeSeries, editIssuedPageCode, ensurePageCodeSchema, guardIssueSql, issuePageCodeSql, lockCodeNotebookSql, pageCodeIssue, toCodeSeries } from "./pageCodes";
 import type { PageCodeFormat } from "./pageCodeFormat";
 import { ensurePostgresDatabase } from "./postgresSchema";
 import { deleteSearchIndexForNotebook, deleteSearchIndexForPage, queueSearchIndexForNotebook, queueSearchIndexForPage, rebuildSearchIndex, scheduleSearchIndexDrain } from "./search";
@@ -2601,6 +2601,14 @@ export function createPage(userId: string, notebookId: string, sourceId?: string
   recordPageAuditEvent(userId, pageId, "page.created", sourceId ? "created follow-up page" : "created page", { title, pageCode: code, sourcePageId: sourceId });
   queueSearchIndexForPage(pageId);
   return pageId;
+}
+
+export function updatePageCode(userId: string, pageId: string, expectedCode: string, value: string) {
+  ensureDatabase();
+  assertPageEditAccess(userId, pageId);
+  const saved = editIssuedPageCode(userId, pageId, expectedCode, value);
+  scheduleSearchIndexDrain();
+  return saved;
 }
 
 export function updatePage(userId: string, pageId: string, patch: { title?: string; body?: string; status?: PageStatus }) {

@@ -4,7 +4,6 @@ import {
   ChevronRight,
   Download,
   FileSignature,
-  GitBranch,
   Flag,
   History,
   Lock,
@@ -23,6 +22,7 @@ import {
   type InlineAttachmentAttrs,
 } from "@/components/RichTextEditor";
 import { PageActivityDrawer } from "@/features/editor/PageActivityDrawer";
+import { PageCodeField } from "@/features/editor/PageCodeField";
 import { PageCommentPopover } from "@/features/editor/PageCommentPopover";
 import { PageAttachmentsPanel } from "@/features/editor/attachments/PageAttachmentsPanel";
 import { usePageAttachments } from "@/features/editor/attachments/usePageAttachments";
@@ -31,6 +31,7 @@ import { PAGE_STATUS_OPTIONS, StatusDot } from "@/features/pages/PageStatus";
 import type { PageUpdater } from "@/features/pages/workspacePageState";
 import { attachmentIdsFromBody } from "@/lib/editor";
 import { formatBytes } from "@/lib/formatBytes";
+import type { PageCodeUpdate } from "@/lib/pageCodeFormat";
 import { PAGE_SIGNATURE_MEANINGS, pageSignatureMeaningOption, signatureMeaningDisplayFromPayload, type PageSignatureMeaning } from "@/lib/pageSignatureMeaning";
 import { normalizeTagList } from "@/lib/tags";
 import type {
@@ -56,7 +57,7 @@ type EditorPaneProps = {
   pageLoading: boolean;
   canEdit: boolean;
   canManageLock: boolean;
-  onFollowUp?: () => void;
+  onCodeSaved: (pageId: string, update: PageCodeUpdate) => void;
   updatePage: (pageId: string, updater: PageUpdater) => void;
   openSpreadsheet: (attachment: InlineAttachmentAttrs, onSaved?: (attachment: InlineAttachmentAttrs) => void) => void;
   openPresentation: (attachment: InlineAttachmentAttrs) => void;
@@ -95,7 +96,7 @@ export function EditorPane({
   pageLoading,
   canEdit,
   canManageLock,
-  onFollowUp,
+  onCodeSaved,
   updatePage,
   openSpreadsheet,
   openPresentation,
@@ -125,6 +126,11 @@ export function EditorPane({
   const locked = Boolean(page.lockedAt);
   const finalizedSignature = pageSignatures.find((signature) => signature.pageId === page.id) ?? null;
   const finalized = Boolean(finalizedSignature || page.finalizedAt);
+  const codeSeries = selectedNotebook?.codeSeries?.find(series => series.id === page.codeSeriesId);
+  const protectionIcons = <>
+    {locked && <Lock size={16} strokeWidth={2.2} className="shrink-0 text-slate-500" aria-label="Locked page" />}
+    {finalized && <FileSignature size={16} strokeWidth={2.1} className="shrink-0 text-slate-500" aria-label="Finalized page" />}
+  </>;
   const sourcePage = useMemo(() => {
     if (!page.followUpToId) return undefined;
     for (const book of selectedProject?.notebooks ?? []) {
@@ -147,6 +153,18 @@ export function EditorPane({
     [pageController.editorBody],
   );
   const effectiveCanEdit = pageController.canEdit;
+  async function savePageCode(expectedCode: string, code: string) {
+    const request = pageController.runExternalMutation(async () => {
+      const response = await fetch(`/api/pages/${page.id}/code`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expectedCode, code }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.pageCode) throw new Error(result?.error ?? "Could not save the page code.");
+      onCodeSaved(page.id, { pageCode: result.pageCode, codeNumber: result.codeNumber, updatedAt: result.updatedAt });
+    });
+    if (!request) throw new Error("This page is no longer editable.");
+    await request;
+  }
   const attachments = usePageAttachments({
     page,
     canEdit: effectiveCanEdit,
@@ -474,14 +492,16 @@ export function EditorPane({
     <>
       <section className="grid h-full min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden bg-white">
         <header className="border-b border-slate-200 px-6 py-4">
-          {page.pageCode && <div className="mb-1.5 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-            <span className="page-code-badge">{page.pageCode}</span>
+          {page.pageCode && <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+            {effectiveCanEdit && !locked && !finalized && codeSeries && page.codeNumber
+              ? <PageCodeField code={page.pageCode} format={codeSeries} number={page.codeNumber} onSave={savePageCode} />
+              : <span className="page-code-badge">{page.pageCode}</span>}
+            {protectionIcons}
             {sourcePage && <span className="text-xs text-slate-500">Follow-up to <a className="underline underline-offset-2 hover:text-slate-800" href={`/?page=${encodeURIComponent(sourcePage.id)}`}>{sourcePage.pageCode || sourcePage.title || "Untitled"}</a></span>}
           </div>}
           <div className="flex min-w-0 items-start gap-3">
             <div className="flex min-w-0 flex-1 items-start gap-1.5">
-              {locked ? <Lock size={16} strokeWidth={2.2} className="mt-1.5 shrink-0 text-slate-500" aria-label="Locked page" /> : null}
-              {finalized ? <FileSignature size={16} strokeWidth={2.1} className="mt-1.5 shrink-0 text-slate-500" aria-label="Finalized page" /> : null}
+              {!page.pageCode && (locked || finalized) && <span className="mt-1.5 flex items-center gap-1.5">{protectionIcons}</span>}
               <textarea
                 aria-label="Page title"
                 placeholder={page.pageCode ? "Untitled" : undefined}
@@ -512,7 +532,6 @@ export function EditorPane({
               locked={locked}
               finalized={finalized}
               canManage={canManageLock}
-              onFollowUp={onFollowUp}
               blocked={pageController.lockBlocked}
               finalizationLoading={signaturesLoading}
               setLocked={pageController.setPageLocked}
@@ -649,7 +668,6 @@ function PageActionsMenu({
   finalizationLoading,
   setLocked,
   onFinalize,
-  onFollowUp,
 }: {
   menuRef: RefObject<HTMLDivElement | null>;
   open: boolean;
@@ -661,7 +679,6 @@ function PageActionsMenu({
   finalizationLoading: boolean;
   setLocked: (locked: boolean) => Promise<void>;
   onFinalize: () => void;
-  onFollowUp?: () => void;
 }) {
   const [pendingLock, setPendingLock] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -709,7 +726,6 @@ function PageActionsMenu({
           aria-label="Page actions"
           className="absolute right-0 top-10 z-30 w-52 border border-slate-800 bg-slate-950 py-1 text-slate-100 shadow-xl"
         >
-          {onFollowUp && <button type="button" onClick={() => { setOpen(false); onFollowUp(); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-white/10"><GitBranch size={14} />Add follow-up</button>}
           <button
             type="button"
             onClick={finalizePage}

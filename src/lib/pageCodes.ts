@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { inspectLegacyCodes, type PageCodeFormat, type PageCodeSeries } from "./pageCodeFormat";
+import { inspectLegacyCodes, parsePageCodeEdit, type PageCodeFormat, type PageCodeSeries } from "./pageCodeFormat";
 import { execSql, isPostgresDatabase, queryOne, querySql, sql, type SqlRow } from "./sqlite";
 
 export function ensurePageCodeSchema() {
@@ -159,6 +159,86 @@ export function adoptLegacyPageCodes(userId: string, notebookId: string, seriesI
       WHERE NOT EXISTS (SELECT 1 FROM search_pages_fts f WHERE f.page_id=c.id) ON CONFLICT(page_id) DO NOTHING;
     COMMIT;`);
   return candidates.length;
+}
+
+export class PageCodeEditError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
+export function editIssuedPageCode(userId: string, pageId: string, expectedCode: string, value: string) {
+  const page = sql(pageId);
+  const actor = sql(userId);
+  const current = queryOne(`SELECT pc.code, pc.number, pc.series_id, s.prefix, s.suffix, p.notebook_id,
+      p.updated_at, n.content_revision, s.notebook_id AS series_notebook_id,
+      EXISTS (SELECT 1 FROM page_signatures ps WHERE ps.page_id=p.id) AS finalized
+    FROM page_codes pc JOIN pages p ON p.id=pc.page_id JOIN notebooks n ON n.id=p.notebook_id
+    JOIN page_code_series s ON s.id=pc.series_id WHERE p.id=${page}`);
+  if (!current) throw new PageCodeEditError("This page has no assigned code.", 409);
+  if (current.notebook_id !== current.series_notebook_id) throw new PageCodeEditError("This code belongs to the page’s original notebook.", 409);
+  if (["1", "t"].includes(current.finalized)) throw new PageCodeEditError("This page is finalized.", 423);
+  const conflict = "The page or its notebook changed. Refresh and try again.";
+  const format = { prefix: current.prefix, suffix: current.suffix };
+  const number = Number(current.number);
+  const next = parsePageCodeEdit(value, format, number);
+  if (!next) throw new PageCodeEditError(`Use a code like ${format.prefix}${number}B${format.suffix}.`, 400);
+  if (current.code !== expectedCode) {
+    // A retry of a completed request can safely return its result.
+    const expected = parsePageCodeEdit(expectedCode, format, number);
+    const retried = expected && parsePageCodeEdit(value, format, expected.number);
+    if (retried?.code !== current.code) throw new PageCodeEditError(conflict, 409);
+    return { pageCode: current.code, codeNumber: number, updatedAt: current.updated_at };
+  }
+  if (next.code === current.code || value.trim() === current.code) {
+    return { pageCode: current.code, codeNumber: number, updatedAt: current.updated_at };
+  }
+  const book = sql(current.notebook_id);
+  const series = sql(current.series_id);
+  const label = sql(next.code);
+  const unavailable = `${next.code} is already in use or reserved in this notebook.`;
+  const reserved = queryOne(`SELECT 1 FROM page_codes pc LEFT JOIN pages assigned ON assigned.id=pc.page_id
+    WHERE (pc.page_id IS NULL OR pc.page_id<>${page}) AND (
+      ((pc.issuing_notebook_id=${book} OR assigned.notebook_id=${book}) AND lower(pc.code)=lower(${label}))
+      OR (pc.series_id=${series} AND pc.number=${next.number} AND pc.part=${next.part})) LIMIT 1`);
+  const legacy = inspectLegacyCodes(legacyPages(current.notebook_id), format);
+  if (reserved || legacy.rows.some(row => row.code.toLowerCase() === next.code.toLowerCase()
+      || (row.number === next.number && row.part === next.part && row.issue !== "Check suffix"))) {
+    throw new PageCodeEditError(unavailable, 409);
+  }
+
+  try {
+    execSql(`BEGIN IMMEDIATE;
+      ${lockCodeNotebookSql(current.notebook_id)}
+      ${isPostgresDatabase() ? `SELECT id FROM pages WHERE id=${page} FOR UPDATE;` : ""}
+      ${guardSql(`EXISTS (SELECT 1 FROM pages p JOIN page_codes pc ON pc.page_id=p.id JOIN notebooks n ON n.id=p.notebook_id
+        WHERE p.id=${page} AND p.notebook_id=${book} AND pc.series_id=${series} AND pc.code=${sql(expectedCode)}
+          AND n.content_revision=${Number(current.content_revision)} AND COALESCE(p.locked_at,'')=''
+          AND NOT EXISTS (SELECT 1 FROM page_signatures ps WHERE ps.page_id=p.id)
+          AND (EXISTS (SELECT 1 FROM users WHERE id=${actor} AND role='admin')
+            OR EXISTS (SELECT 1 FROM notebook_members WHERE notebook_id=${book} AND user_id=${actor} AND role IN ('owner','editor'))))`)}
+      ${reserveFamiliesSql(series, new Map([[next.number, next.part]]))}
+      UPDATE page_code_series SET last_number=${keepGreater("last_number", String(next.number))} WHERE id=${series};
+      UPDATE page_codes SET code=${label}, number=${next.number}, part=${next.part} WHERE page_id=${page};
+      UPDATE pages SET updated_at=datetime('now') WHERE id=${page};
+      UPDATE notebooks SET updated_at=datetime('now'), content_revision=content_revision+1 WHERE id=${book};
+      INSERT INTO audit_events(id,entity_type,entity_id,page_id,notebook_id,actor_user_id,action,summary,metadata_json)
+        VALUES (${sql(randomUUID())},'page',${page},${page},${book},${actor},'page.code.updated',
+          ${sql(`changed page code from ${current.code} to ${next.code}`)},${sql(JSON.stringify({oldCode:current.code,newCode:next.code}))});
+      UPDATE search_pages_fts SET title=${label} || ' ' || (SELECT title FROM pages WHERE id=${page}),
+        updated_at=(SELECT updated_at FROM pages WHERE id=${page}) WHERE page_id=${page};
+      INSERT INTO search_index_queue(page_id,queued_at) SELECT ${page},strftime('%s','now')
+        WHERE NOT EXISTS (SELECT 1 FROM search_pages_fts WHERE page_id=${page}) ON CONFLICT(page_id) DO NOTHING;
+      COMMIT;`);
+  } catch (error) {
+    const detail = String((error as { stderr?: unknown }).stderr ?? "");
+    if (/code_state_changed/.test(detail)) throw new PageCodeEditError(conflict, 409);
+    if (/UNIQUE constraint failed: page_codes|duplicate key value violates unique constraint "page_codes/.test(detail)) {
+      throw new PageCodeEditError(unavailable, 409);
+    }
+    throw error;
+  }
+  const saved = queryOne(`SELECT pc.code, pc.number, p.updated_at FROM page_codes pc JOIN pages p ON p.id=pc.page_id WHERE p.id=${page}`);
+  if (!saved) throw new PageCodeEditError(conflict, 409);
+  return { pageCode: saved.code, codeNumber: Number(saved.number), updatedAt: saved.updated_at };
 }
 
 type Issue = { seriesId: string; sourceId?: string; number?: number; reservedPart?: number; defaultOnly?: boolean; sourceTitle?: string };

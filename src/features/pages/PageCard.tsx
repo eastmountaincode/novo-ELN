@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, CalendarPlus, Copy, GitBranch, FileSignature, Loader2, Lock, MoreHorizontal, MoveRight, Paperclip, Trash2 } from "lucide-react";
+import { CalendarClock, CalendarPlus, Copy, FileSignature, Loader2, Lock, MoreHorizontal, MoveRight, Paperclip, Trash2 } from "lucide-react";
 import { useMemo } from "react";
 import { getPageStatusLabel, StatusDot } from "@/features/pages/PageStatus";
 import { formatDateTime } from "@/lib/dateTime";
@@ -20,7 +20,6 @@ type PageCardProps = {
   menuOpen?: boolean;
   setMenuOpen?: (open: boolean) => void;
   onClick: () => void;
-  onFollowUp?: () => void;
   onDuplicate?: () => void;
   duplicating?: boolean;
   onMove?: () => void;
@@ -39,7 +38,6 @@ export function PageCard({
   setMenuOpen,
   onClick,
   onDuplicate,
-  onFollowUp,
   duplicating = false,
   onMove,
   moveDisabled = false,
@@ -50,6 +48,10 @@ export function PageCard({
   const fileLabel = fileCount ? `${fileCount} files` : "No files";
   const color = normalizeColor(accentColor);
   const finalized = Boolean(page.finalizedAt);
+  const protectionIcons = <>
+    {page.lockedAt && <Lock size={13} strokeWidth={2.2} className="mr-1 inline-block align-[-1px] text-slate-500" aria-label="Locked page" />}
+    {finalized && <FileSignature size={13} strokeWidth={2.1} className="mr-1 inline-block align-[-1px] text-slate-500" aria-label="Finalized page" />}
+  </>;
   const cardStyle = pageCardStyle(color, { active, tinted });
   const visibleTags = page.tags.slice(0, 3);
   const previewText = useMemo(() => (page.bodyLoaded ? bodyToEditorText(page.body) : page.bodyPreview) || "Empty page", [page.body, page.bodyLoaded, page.bodyPreview]);
@@ -60,10 +62,9 @@ export function PageCard({
         className={`block min-w-0 w-full max-w-full overflow-hidden border p-3 pr-10 text-left ${active ? "" : "border-slate-200 bg-white hover:border-slate-400"}`}
         style={cardStyle}
       >
-        {page.pageCode && <span className="page-code-badge mb-1.5 text-sm">{page.pageCode}</span>}
+        {page.pageCode && <span className="mb-2 flex items-center gap-1.5 text-sm"><span className="page-code-badge">{page.pageCode}</span>{protectionIcons}</span>}
         <h3 className="min-w-0 max-w-full break-words text-sm font-semibold leading-5 text-slate-900 [overflow-wrap:anywhere]">
-          {page.lockedAt ? <Lock size={13} strokeWidth={2.2} className="mr-1 inline-block align-[-1px] text-slate-500" aria-label="Locked page" /> : null}
-          {finalized ? <FileSignature size={13} strokeWidth={2.1} className="mr-1 inline-block align-[-1px] text-slate-500" aria-label="Finalized page" /> : null}
+          {!page.pageCode && protectionIcons}
           {page.title || "Untitled"}
         </h3>
         <p className="mt-2 max-h-10 min-w-0 max-w-full overflow-hidden break-words text-sm leading-5 text-slate-500 [overflow-wrap:anywhere]">{previewText}</p>
@@ -92,7 +93,7 @@ export function PageCard({
           </div>
         </div>
       </button>
-      {setMenuOpen && (onFollowUp || onDuplicate || onMove || onDelete) ? (
+      {setMenuOpen && (onDuplicate || onMove || onDelete) ? (
         <div data-transient-menu className="absolute right-2 top-2">
           <button
             onClick={(event) => {
@@ -106,7 +107,6 @@ export function PageCard({
           </button>
           {menuOpen ? (
             <div className="absolute right-0 top-8 z-20 w-40 border border-slate-800 bg-slate-950 py-1 text-slate-100 shadow-xl">
-              {onFollowUp && <button type="button" onClick={() => { setMenuOpen(false); onFollowUp(); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-white/10"><GitBranch size={14} />Add follow-up</button>}
               {onDuplicate ? (
                 <button
                   onClick={(event) => {

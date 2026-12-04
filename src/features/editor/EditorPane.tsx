@@ -474,9 +474,9 @@ export function EditorPane({
     <>
       <section className="grid h-full min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden bg-white">
         <header className="border-b border-slate-200 px-6 py-4">
-          {page.pageCode && <div className="mb-1 flex flex-wrap items-baseline gap-x-4 text-xs text-slate-500">
-            <span className="font-medium">{page.pageCode}</span>
-            {sourcePage && <span>Follow-up to <a className="underline underline-offset-2 hover:text-slate-800" href={`/?page=${encodeURIComponent(sourcePage.id)}`}>{sourcePage.pageCode || sourcePage.title || "Untitled"}</a></span>}
+          {page.pageCode && <div className="mb-1.5 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            <span className="page-code-badge">{page.pageCode}</span>
+            {sourcePage && <span className="text-xs text-slate-500">Follow-up to <a className="underline underline-offset-2 hover:text-slate-800" href={`/?page=${encodeURIComponent(sourcePage.id)}`}>{sourcePage.pageCode || sourcePage.title || "Untitled"}</a></span>}
           </div>}
           <div className="flex min-w-0 items-start gap-3">
             <div className="flex min-w-0 flex-1 items-start gap-1.5">

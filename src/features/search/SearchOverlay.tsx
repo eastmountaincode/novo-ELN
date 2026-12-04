@@ -323,7 +323,7 @@ function SearchResultButton({ result, onClick }: { result: HydratedSearchResult;
     <li className="relative border border-white/10 bg-slate-950 px-4 py-3 hover:border-white/25 focus-within:outline-2 focus-within:outline-cyan-300">
       <h3 className="text-sm font-semibold text-white">
         <button type="button" onClick={onClick} aria-describedby={detailsId} className="text-left wrap-anywhere after:absolute after:inset-0">
-          {result.pageCode && <span className="mb-1 block text-xs font-medium text-slate-400"><HighlightedSearchText text={result.pageCode} ranges={result.highlights?.code} /></span>}
+          {result.pageCode && <span className="page-code-badge mb-1.5 border-slate-600 bg-slate-800 text-slate-100"><HighlightedSearchText text={result.pageCode} ranges={result.highlights?.code} /></span>}
           <HighlightedSearchText text={title} ranges={result.highlights?.title} />
         </button>
       </h3>

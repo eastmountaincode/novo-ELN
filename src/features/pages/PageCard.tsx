@@ -60,7 +60,7 @@ export function PageCard({
         className={`block min-w-0 w-full max-w-full overflow-hidden border p-3 pr-10 text-left ${active ? "" : "border-slate-200 bg-white hover:border-slate-400"}`}
         style={cardStyle}
       >
-        {page.pageCode && <p className="mb-1 text-xs font-medium text-slate-500">{page.pageCode}</p>}
+        {page.pageCode && <span className="page-code-badge mb-1.5 text-sm">{page.pageCode}</span>}
         <h3 className="min-w-0 max-w-full break-words text-sm font-semibold leading-5 text-slate-900 [overflow-wrap:anywhere]">
           {page.lockedAt ? <Lock size={13} strokeWidth={2.2} className="mr-1 inline-block align-[-1px] text-slate-500" aria-label="Locked page" /> : null}
           {finalized ? <FileSignature size={13} strokeWidth={2.1} className="mr-1 inline-block align-[-1px] text-slate-500" aria-label="Finalized page" /> : null}

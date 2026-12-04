@@ -113,6 +113,21 @@ input:disabled {
   font-weight: 300;
 }
 
+@layer components {
+  .page-code-badge {
+    @apply block w-fit min-w-0 max-w-full rounded-sm border border-slate-300 bg-slate-100 font-semibold leading-tight text-slate-800;
+    padding: 0.14em 0.5em;
+    overflow-wrap: anywhere;
+  }
+
+  @supports (text-box: trim-both cap alphabetic) {
+    .page-code-badge {
+      text-box: trim-both cap alphabetic;
+      padding-block: 0.36em;
+    }
+  }
+}
+
 .rich-text-surface {
   color: #0f172a;
   font-size: 1rem;

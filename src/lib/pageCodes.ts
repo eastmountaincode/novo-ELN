@@ -46,6 +46,13 @@ function keepGreater(column: string, value: string) {
   return `CASE WHEN ${column} > ${value} THEN ${column} ELSE ${value} END`;
 }
 
+function reserveFamiliesSql(series: string, families: Map<number, number>) {
+  if (!families.size) return "";
+  const seeds = [...families].map(([number, part]) => `(${series}, ${number}, ${part})`);
+  return `INSERT INTO page_code_families (series_id, number, last_part) VALUES ${seeds.join(",")}
+    ON CONFLICT(series_id, number) DO UPDATE SET last_part = ${keepGreater("page_code_families.last_part", "excluded.last_part")};`;
+}
+
 // Serialize choosing a default and reserving historical numbers with page creation.
 // SQLite's BEGIN IMMEDIATE already holds the write lock at this point.
 export function lockCodeNotebookSql(notebookId: string) {
@@ -87,16 +94,71 @@ export function configureCodeSeries(notebookId: string, format: PageCodeFormat |
   const { families, highest } = inspectLegacyCodes(legacyPages(notebookId), format);
   const matching = `${scope} AND lower(prefix) = lower(${sql(prefix)}) AND lower(suffix) = lower(${sql(suffix)})`;
   const activeId = `(SELECT id FROM page_code_series WHERE ${matching})`;
-  const seeds = [...families].map(([number, part]) => `(${activeId}, ${number}, ${part})`);
   execSql(`${begin}
     INSERT INTO page_code_series (id, notebook_id, prefix, suffix, last_number, is_default)
     SELECT ${sql(randomUUID())}, ${sql(notebookId)}, ${sql(prefix)}, ${sql(suffix)}, ${highest}, 1
     WHERE NOT EXISTS (SELECT 1 FROM page_code_series WHERE ${matching});
     UPDATE page_code_series SET is_default = 1, last_number = ${keepGreater("last_number", String(highest))} WHERE ${matching};
-    ${seeds.length ? `INSERT INTO page_code_families (series_id, number, last_part) VALUES ${seeds.join(",")}
-      ON CONFLICT(series_id, number) DO UPDATE SET last_part = ${keepGreater("page_code_families.last_part", "excluded.last_part")};` : ""}
+    ${reserveFamiliesSql(activeId, families)}
     COMMIT;
   `);
+}
+
+export function adoptLegacyPageCodes(userId: string, notebookId: string, seriesId: string) {
+  const book = sql(notebookId);
+  const series = sql(seriesId);
+  const actor = sql(userId);
+  const selected = queryOne(`SELECT s.prefix, s.suffix, n.content_revision FROM page_code_series s
+    JOIN notebooks n ON n.id=s.notebook_id WHERE n.id=${book} AND s.id=${series} AND s.is_default=1`);
+  if (!selected) throw new Error("Select the notebook’s default series first.");
+  const pages = querySql(`SELECT p.id, p.title, p.locked_at, pc.code,
+    (SELECT max(created_at) FROM page_signatures WHERE page_id=p.id) AS finalized_at
+    FROM pages p LEFT JOIN page_codes pc ON pc.page_id=p.id WHERE p.notebook_id=${book}`)
+    .map(p => ({ id: p.id, title: p.title, lockedAt: p.locked_at, finalizedAt: p.finalized_at, pageCode: p.code }));
+  const { rows, families, highest } = inspectLegacyCodes(pages, { prefix: selected.prefix, suffix: selected.suffix });
+  // Moved and deleted pages also hold their original codes.
+  const reserved = querySql(`SELECT series_id, number, part, code FROM page_codes WHERE issuing_notebook_id=${book}`);
+  const labels = new Set(reserved.map(r => r.code.toLowerCase()));
+  const slots = new Set(reserved.filter(r => r.series_id === seriesId).map(r => r.number + "/" + r.part));
+  const candidates = rows.filter(r => !r.issue && !r.protectedReason && !labels.has(r.code.toLowerCase()) && !slots.has(r.number + "/" + r.part));
+  if (!candidates.length) return 0;
+  const values = candidates.map(r => {
+    // SQL substr counts characters. JS slice counts UTF-16 code units.
+    const subjectStart = Array.from(r.title.slice(0, r.title.length - r.subject.length)).length + 1;
+    return `(${sql(r.id)}, ${sql(r.code)}, ${r.number}, ${r.part}, ${subjectStart}, ${sql(randomUUID())})`;
+  });
+  const json = isPostgresDatabase() ? "json_build_object" : "json_object";
+  const indexedTitle = "(SELECT c.code || ' ' || c.subject FROM code_matches c WHERE c.id=search_pages_fts.page_id)";
+  execSql(`BEGIN IMMEDIATE;
+    ${lockCodeNotebookSql(notebookId)}
+    CREATE TEMP TABLE code_candidates (id TEXT PRIMARY KEY, code TEXT, number INTEGER, part INTEGER, subject_start INTEGER, event_id TEXT);
+    INSERT INTO code_candidates VALUES ${values.join(",")};
+    ${isPostgresDatabase() ? "SELECT p.id FROM pages p JOIN code_candidates c ON c.id=p.id ORDER BY p.id FOR UPDATE OF p;" : ""}
+    CREATE TEMP TABLE code_matches AS
+      SELECT c.id, c.code, c.number, c.part, c.event_id, p.title AS old_title, substr(p.title,c.subject_start) AS subject
+      FROM code_candidates c JOIN pages p ON p.id=c.id
+      WHERE p.notebook_id=${book} AND COALESCE(p.locked_at,'')=''
+        AND NOT EXISTS (SELECT 1 FROM page_signatures ps WHERE ps.page_id=p.id)
+        AND NOT EXISTS (SELECT 1 FROM page_codes pc WHERE pc.page_id=p.id);
+    CREATE UNIQUE INDEX code_matches_id ON code_matches(id);
+    ${guardSql(`(SELECT count(*) FROM code_matches)=${candidates.length} AND EXISTS (
+      SELECT 1 FROM notebooks n JOIN page_code_series s ON s.notebook_id=n.id WHERE n.id=${book}
+        AND n.content_revision=${Number(selected.content_revision)} AND s.id=${series} AND s.is_default=1
+        AND (EXISTS (SELECT 1 FROM users WHERE id=${actor} AND role='admin')
+          OR EXISTS (SELECT 1 FROM notebook_members WHERE notebook_id=n.id AND user_id=${actor} AND role IN ('editor','owner'))))`)}
+    ${reserveFamiliesSql(series, families)}
+    UPDATE page_code_series SET last_number=${keepGreater("last_number", String(highest))} WHERE id=${series};
+    INSERT INTO page_codes(page_id, issuing_notebook_id, series_id, number, part, code)
+      SELECT id, ${book}, ${series}, number, part, code FROM code_matches;
+    INSERT INTO audit_events(id, entity_type, entity_id, page_id, notebook_id, actor_user_id, action, summary, metadata_json)
+      SELECT event_id, 'page', id, id, ${book}, ${actor}, 'page.code.assigned', 'separated the page code from the title',
+        CAST(${json}('oldTitle',old_title,'newTitle',subject,'pageCode',code,'seriesId',${series}) AS TEXT) FROM code_matches;
+    UPDATE pages SET title=(SELECT subject FROM code_matches c WHERE c.id=pages.id) WHERE id IN (SELECT id FROM code_matches);
+    UPDATE search_pages_fts SET title=${indexedTitle} WHERE page_id IN (SELECT id FROM code_matches) AND title<>${indexedTitle};
+    INSERT INTO search_index_queue(page_id,queued_at) SELECT c.id,strftime('%s','now') FROM code_matches c
+      WHERE NOT EXISTS (SELECT 1 FROM search_pages_fts f WHERE f.page_id=c.id) ON CONFLICT(page_id) DO NOTHING;
+    COMMIT;`);
+  return candidates.length;
 }
 
 type Issue = { seriesId: string; sourceId?: string; number?: number; reservedPart?: number; defaultOnly?: boolean; sourceTitle?: string };

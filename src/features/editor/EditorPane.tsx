@@ -484,6 +484,7 @@ export function EditorPane({
               {finalized ? <FileSignature size={16} strokeWidth={2.1} className="mt-1.5 shrink-0 text-slate-500" aria-label="Finalized page" /> : null}
               <textarea
                 aria-label="Page title"
+                placeholder={page.pageCode ? "Untitled" : undefined}
                 ref={titleFieldRef}
                 rows={1}
                 value={page.title}

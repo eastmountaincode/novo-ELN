@@ -99,3 +99,51 @@ it("keeps series independent, handles fixed suffixes and letters beyond Z, and s
   expect(store.getPage("owner", store.createPage("editor", "book")).pageCode).toBeUndefined();
   expect(store.getPage("owner", id).pageCode).toBe(code);
 });
+
+it("adopts existing editable titles in place, retains original titles in the audit log, and leaves protected and ambiguous pages intact", async () => {
+  const store = await import("../src/lib/store");
+  const { execSql, queryOne, querySql } = await import("../src/lib/sqlite");
+  const { updateSearchIndexForPage, searchWorkspace } = await import("../src/lib/search");
+  const { suggestPageReferences } = await import("../src/lib/pageReferences");
+  store.setPageLocked("owner", "base", true);
+  execSql(`UPDATE pages SET body='Original notes', updated_at='2020-02-03 12:00:00' WHERE id='b';
+    INSERT INTO pages(id,notebook_id,title,owner_id) VALUES
+      ('code-only','book','Run-24','owner'),('plain','book','Unrelated title','owner'),
+      ('first','book','Run-25 First','owner'),('also-first','book','Run-25A Another','owner');`);
+  store.updateNotebookPageCodes("owner", "book", format);
+  const seriesId = store.getWorkspace("editor").notebooks[0].codeSeries![0].id;
+  updateSearchIndexForPage("b");
+  expect(() => store.applyNotebookPageCodes("viewer", "book", seriesId)).toThrow(/Forbidden/);
+  expect(() => store.applyNotebookPageCodes("owner", "other", seriesId)).toThrow();
+  expect(store.applyNotebookPageCodes("editor", "book", seriesId)).toBe(2);
+  expect(store.applyNotebookPageCodes("editor", "book", seriesId)).toBe(0);
+  expect(store.getPage("viewer", "b")).toMatchObject({ pageCode: "Run-23B", title: "Repeat", body: "Original notes", updatedAt: "2020-02-03 12:00:00" });
+  expect(store.getPage("viewer", "code-only")).toMatchObject({ pageCode: "Run-24", title: "" });
+  expect(store.getWorkspace("viewer").notebooks[0].pages.find(p => p.id === "b")).toMatchObject({ pageCode: "Run-23B", title: "Repeat" });
+  expect(querySql("SELECT page_id FROM page_codes ORDER BY page_id").map(p => p.page_id)).toEqual(["b", "code-only"]);
+  expect(store.getPage("viewer", "base").title).toBe("Run-23 Baseline");
+  const event = queryOne("SELECT actor_user_id,metadata_json FROM audit_events WHERE page_id='b' AND action='page.code.assigned'");
+  expect(event?.actor_user_id).toBe("editor");
+  expect(JSON.parse(event!.metadata_json)).toMatchObject({oldTitle: "Run-23B Repeat",newTitle: "Repeat",pageCode: "Run-23B"});
+  expect(searchWorkspace("viewer", "Run-23B").find(r => r.pageId === "b")).toMatchObject({pageCode: "Run-23B",title: "Repeat"});
+  expect(suggestPageReferences("viewer","Repeat")[0].id).toBe("b");
+  expect(store.getPage("owner",store.createPage("owner","book","b")).pageCode).toBe("Run-23C");
+  expect(store.getPage("owner",store.createPage("owner","book")).pageCode).toBe("Run-26");
+});
+
+it("preserves Unicode subjects and indexes the split once, including when a retired code is typed in another legacy title", async () => {
+  const store = await import("../src/lib/store");
+  const { execSql, queryOne } = await import("../src/lib/sqlite");
+  const { updateSearchIndexForPage } = await import("../src/lib/search");
+  execSql(`INSERT INTO pages(id,notebook_id,title,owner_id) VALUES ('unicode','book','  🧪-7B:  Δ measurement','owner')`);
+  store.updateNotebookPageCodes("editor","book",{prefix:"🧪-",suffix:""});
+  const seriesId = store.getWorkspace("editor").notebooks[0].codeSeries![0].id;
+  updateSearchIndexForPage("unicode");
+  expect(store.applyNotebookPageCodes("editor","book",seriesId)).toBe(1);
+  expect(store.getPage("viewer","unicode")).toMatchObject({pageCode:"🧪-7B",title:"Δ measurement"});
+  expect(queryOne("SELECT title FROM search_pages_fts WHERE page_id='unicode'")?.title).toBe("🧪-7B Δ measurement");
+  store.deletePage("editor","unicode");
+  execSql(`INSERT INTO pages(id,notebook_id,title,owner_id) VALUES ('retired','book','🧪-7B Another','owner')`);
+  expect(store.applyNotebookPageCodes("editor","book",seriesId)).toBe(0);
+  expect(store.getPage("viewer","retired").title).toBe("🧪-7B Another");
+});

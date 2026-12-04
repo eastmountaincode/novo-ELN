@@ -15,13 +15,15 @@ export function NotebookPageCodes({ notebook, canEdit, onChanged }: { notebook: 
   const [suffix, setSuffix] = useState(active?.suffix ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [applied, setApplied] = useState<number | null>(null);
   const [filter, setFilter] = useState("");
   const [reviewOnly, setReviewOnly] = useState(false);
   const [limit, setLimit] = useState(10);
   const existing = series.find(s => s.prefix.toLowerCase() === prefix.toLowerCase() && s.suffix.toLowerCase() === suffix.toLowerCase());
   const preview = useMemo(() => inspectLegacyCodes(notebook.pages, { prefix, suffix }), [notebook.pages, prefix, suffix]);
-  const review = preview.rows.filter(r => r.issue).length;
-  const visible = preview.rows.filter(r => (!reviewOnly || r.issue) && r.title.toLowerCase().includes(filter.trim().toLowerCase()));
+  const review = preview.rows.filter(r => r.issue || r.protectedReason).length;
+  const eligible = preview.rows.length - review;
+  const visible = preview.rows.filter(r => (!reviewOnly || r.issue || r.protectedReason) && r.title.toLowerCase().includes(filter.trim().toLowerCase()));
   const nextCode = (existing?.prefix ?? prefix) + (Math.max(existing?.lastNumber ?? 0, preview.highest) + 1) + (existing?.suffix ?? suffix);
 
   async function save(disable: boolean) {
@@ -36,6 +38,26 @@ export function NotebookPageCodes({ notebook, canEdit, onChanged }: { notebook: 
       await onChanged();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save page codes.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function applyToExistingPages() {
+    if (!existing?.isDefault || busy || !eligible) return;
+    setBusy(true);
+    setError("");
+    setApplied(null);
+    try {
+      const response = await fetch(`/api/notebooks/${notebook.id}/page-codes/apply`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seriesId: existing.id }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not apply page codes.");
+      setApplied(result.applied);
+      await onChanged();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not apply page codes.");
     } finally {
       setBusy(false);
     }
@@ -77,7 +99,9 @@ export function NotebookPageCodes({ notebook, canEdit, onChanged }: { notebook: 
       </form>
       {prefix && <details className="mt-4 border-t border-slate-200 pt-3">
         <summary className="w-fit cursor-pointer select-none text-sm font-medium text-slate-700">Preview existing titles</summary>
-        <p className="my-3 text-sm text-slate-600">{preview.rows.length} matching titles, {review} to review. This preview leaves every page as written.</p>
+        <p className="my-3 text-sm text-slate-600">{eligible} eligible {eligible === 1 ? "title" : "titles"}, {review} to review.</p>
+        {canEdit && existing?.isDefault && eligible > 0 && <button type="button" className={buttonClass + " mb-3"} disabled={busy} onClick={() => void applyToExistingPages()}>Separate codes from {eligible} {eligible === 1 ? "title" : "titles"}</button>}
+        {applied !== null && <p role="status" className="mb-3 text-sm text-slate-700">Separated codes on {applied} {applied === 1 ? "page" : "pages"}.</p>}
         {preview.rows.length > 0 && <>
           <div className="mb-2 flex flex-wrap items-center gap-3">
             <input className={fieldClass + " max-w-64"} type="search" aria-label="Find an existing title" placeholder="Find an existing title" value={filter} onChange={e => { setFilter(e.target.value); setLimit(10); }} />
@@ -86,7 +110,7 @@ export function NotebookPageCodes({ notebook, canEdit, onChanged }: { notebook: 
           <table className="w-full text-left text-xs"><thead className="text-slate-500"><tr><th scope="col" className="py-1.5 pr-3">Page code</th><th scope="col">Subject</th></tr></thead>
             <tbody>{visible.slice(0, limit).map(row => <tr key={row.id} className="border-t border-slate-100 align-top">
               <td className="py-1.5 pr-3 text-slate-700">{row.code}</td>
-              <td className="py-1.5 break-words text-slate-700">{row.issue ? <><span className="font-semibold">{row.issue}</span><br />{row.title}</> : row.subject || <span className="italic text-slate-500">No subject</span>}</td>
+              <td className="py-1.5 break-words text-slate-700">{row.issue || row.protectedReason ? <><span className="font-semibold">{row.issue || row.protectedReason}</span><br />{row.title}</> : row.subject || <span className="italic text-slate-500">No subject</span>}</td>
             </tr>)}</tbody>
           </table>
           {!visible.length && <p className="py-2 text-sm text-slate-500">No matching titles.</p>}

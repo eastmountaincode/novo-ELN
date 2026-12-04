@@ -9,7 +9,7 @@ import { buildPageFinalizationPackage } from "./pageFinalizationPackage";
 import { pageSignatureMeaningOption, type PageSignatureMeaning } from "./pageSignatureMeaning";
 import { calculatePageRecordHash, stableJsonStringify, type PageRecordManifest } from "./pageRecordPackage";
 import { proofDir, uploadDir } from "./paths";
-import { configureCodeSeries, ensurePageCodeSchema, guardIssueSql, issuePageCodeSql, lockCodeNotebookSql, pageCodeIssue, toCodeSeries } from "./pageCodes";
+import { adoptLegacyPageCodes, configureCodeSeries, ensurePageCodeSchema, guardIssueSql, issuePageCodeSql, lockCodeNotebookSql, pageCodeIssue, toCodeSeries } from "./pageCodes";
 import type { PageCodeFormat } from "./pageCodeFormat";
 import { ensurePostgresDatabase } from "./postgresSchema";
 import { deleteSearchIndexForNotebook, deleteSearchIndexForPage, queueSearchIndexForNotebook, queueSearchIndexForPage, rebuildSearchIndex, scheduleSearchIndexDrain } from "./search";
@@ -2550,6 +2550,14 @@ export function updateNotebookPageTitleTemplate(userId: string, notebookId: stri
     nextEnabled,
   });
   queueSearchIndexForNotebook(notebookId);
+}
+
+export function applyNotebookPageCodes(userId: string, notebookId: string, seriesId: string) {
+  ensureDatabase();
+  assertNotebookEditAccess(userId, notebookId);
+  const applied = adoptLegacyPageCodes(userId, notebookId, seriesId);
+  if (applied) scheduleSearchIndexDrain();
+  return applied;
 }
 
 export function updateNotebookPageCodes(userId: string, notebookId: string, format: PageCodeFormat | null) {

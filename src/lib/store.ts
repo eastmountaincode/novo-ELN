@@ -9,6 +9,8 @@ import { buildPageFinalizationPackage } from "./pageFinalizationPackage";
 import { pageSignatureMeaningOption, type PageSignatureMeaning } from "./pageSignatureMeaning";
 import { calculatePageRecordHash, stableJsonStringify, type PageRecordManifest } from "./pageRecordPackage";
 import { proofDir, uploadDir } from "./paths";
+import { configureCodeSeries, ensurePageCodeSchema, guardIssueSql, issuePageCodeSql, lockCodeNotebookSql, pageCodeIssue, toCodeSeries } from "./pageCodes";
+import type { PageCodeFormat } from "./pageCodeFormat";
 import { ensurePostgresDatabase } from "./postgresSchema";
 import { deleteSearchIndexForNotebook, deleteSearchIndexForPage, queueSearchIndexForNotebook, queueSearchIndexForPage, rebuildSearchIndex, scheduleSearchIndexDrain } from "./search";
 import { execSql, isPostgresDatabase, queryOne, querySql, sql } from "./sqlite";
@@ -55,6 +57,7 @@ export function ensureDatabase() {
   if (initialized) return;
   if (isPostgresDatabase()) {
     ensurePostgresDatabase();
+    ensurePageCodeSchema();
     const searchIndexCount = Number(queryOne("SELECT COUNT(*) AS count FROM search_pages_fts")?.count ?? 0);
     if (searchIndexCount === 0 && countRows("pages") > 0) rebuildSearchIndex();
     initialized = true;
@@ -342,6 +345,7 @@ export function ensureDatabase() {
     );
   `);
   ensureNotebookContentRevisionTriggers();
+  ensurePageCodeSchema();
   const searchIndexCount = Number(queryOne("SELECT COUNT(*) AS count FROM search_pages_fts")?.count ?? 0);
   if (searchIndexCount === 0 && countRows("pages") > 0) rebuildSearchIndex();
   initialized = true;
@@ -1782,6 +1786,13 @@ export function getPageFinalizationPackageDownload(userId: string, pageId: strin
   };
 }
 
+function visibleFollowUpSourceSql(userId: string) {
+  return `CASE WHEN origin.notebook_id = p.notebook_id
+    OR EXISTS (SELECT 1 FROM notebook_members sm WHERE sm.notebook_id = origin.notebook_id AND sm.user_id = ${sql(userId)})
+    OR EXISTS (SELECT 1 FROM users su WHERE su.id = ${sql(userId)} AND su.role = 'admin')
+    THEN origin.id END`;
+}
+
 export function getWorkspace(userId: string): Workspace {
   ensureDatabase();
   const user = findUserById(userId);
@@ -1811,12 +1822,16 @@ export function getWorkspace(userId: string): Workspace {
     ORDER BY datetime(n.updated_at) DESC, lower(n.name) ASC
   `);
   const notebookIds = notebookRows.map((notebook) => notebook.id);
+  const seriesByNotebook = groupBy(notebookIds.length ? querySql(`
+    SELECT * FROM page_code_series WHERE notebook_id IN (${inList(notebookIds)}) ORDER BY is_default DESC, prefix, suffix
+  `) : [], "notebook_id");
   const pageRows = notebookIds.length
     ? querySql(`
         SELECT
           p.id,
           p.notebook_id,
-          p.title,
+          p.title, pc.code, pc.series_id, pc.number AS code_number,
+          ${visibleFollowUpSourceSql(userId)} AS source_page_id,
           p.preview_text AS body_preview,
           p.status,
           p.owner_id,
@@ -1830,6 +1845,8 @@ export function getWorkspace(userId: string): Workspace {
           p.created_at,
           p.updated_at
         FROM pages p
+        LEFT JOIN page_codes pc ON pc.page_id = p.id
+        LEFT JOIN pages origin ON origin.id = pc.source_page_id
         JOIN users u ON u.id = p.owner_id
         LEFT JOIN users locker ON locker.id = p.locked_by
         LEFT JOIN (
@@ -1877,6 +1894,7 @@ export function getWorkspace(userId: string): Workspace {
       id: notebook.id,
       name: notebook.name,
       color: normalizeNotebookColor(notebook.color),
+      codeSeries: (seriesByNotebook[notebook.id] ?? []).map(toCodeSeries),
       pageTitleTemplate,
       pageTitleTemplateEnabled: databaseBoolean(notebook.page_title_template_enabled) && pageTitleTemplate.trim().length > 0,
       ownerId: notebook.owner_id,
@@ -1888,6 +1906,7 @@ export function getWorkspace(userId: string): Workspace {
       id: page.id,
       notebookId: page.notebook_id,
       title: page.title,
+      ...(page.code ? { pageCode: page.code, codeSeriesId: page.series_id, codeNumber: Number(page.code_number), followUpToId: page.source_page_id || undefined } : {}),
       body: "",
       bodyPreview: page.body_preview,
       bodyLoaded: false,
@@ -1940,7 +1959,8 @@ export function getPage(userId: string, pageId: string): PageEntry {
     SELECT
       p.id,
       p.notebook_id,
-      p.title,
+      p.title, pc.code, pc.series_id, pc.number AS code_number,
+      ${visibleFollowUpSourceSql(userId)} AS source_page_id,
       p.body,
       p.preview_text,
       p.status,
@@ -1955,6 +1975,8 @@ export function getPage(userId: string, pageId: string): PageEntry {
       p.created_at,
       p.updated_at
     FROM pages p
+    LEFT JOIN page_codes pc ON pc.page_id = p.id
+    LEFT JOIN pages origin ON origin.id = pc.source_page_id
     JOIN users u ON u.id = p.owner_id
     LEFT JOIN users locker ON locker.id = p.locked_by
     WHERE p.id = ${sql(pageId)}
@@ -1992,6 +2014,7 @@ export function getPage(userId: string, pageId: string): PageEntry {
     id: page.id,
     notebookId: page.notebook_id,
     title: page.title,
+    ...(page.code ? { pageCode: page.code, codeSeriesId: page.series_id, codeNumber: Number(page.code_number), followUpToId: page.source_page_id || undefined } : {}),
     body: page.body,
     bodyPreview: page.preview_text || bodyToEditorText(page.body),
     bodyLoaded: true,
@@ -2529,6 +2552,13 @@ export function updateNotebookPageTitleTemplate(userId: string, notebookId: stri
   queueSearchIndexForNotebook(notebookId);
 }
 
+export function updateNotebookPageCodes(userId: string, notebookId: string, format: PageCodeFormat | null) {
+  ensureDatabase();
+  assertNotebookEditAccess(userId, notebookId);
+  configureCodeSeries(notebookId, format);
+  recordNotebookAuditEvent(userId, notebookId, "notebook.page_codes.updated", format ? "set the default page code series" : "disabled page codes", { format });
+}
+
 export function deleteNotebook(userId: string, notebookId: string) {
   ensureDatabase();
   assertNotebookManageAccess(userId, notebookId);
@@ -2540,22 +2570,27 @@ export function deleteNotebook(userId: string, notebookId: string) {
   deleteSearchIndexForNotebook(notebookId);
 }
 
-export function createPage(userId: string, notebookId: string) {
+export function createPage(userId: string, notebookId: string, sourceId?: string, seriesId?: string) {
   ensureDatabase();
   assertNotebookEditAccess(userId, notebookId);
   const pageId = randomUUID();
   ensureAuthorTagForNewPage(userId);
   const initialBody = readAppSettings().prependDateToNewPages ? formattedTodayForNewPage() : "";
-  const title = suggestPageTitle(notebookId);
+  const issue = pageCodeIssue(notebookId, sourceId, seriesId);
+  const title = issue ? "Untitled" : suggestPageTitle(notebookId);
   execSql(`
-    BEGIN;
+    BEGIN IMMEDIATE;
+    ${lockCodeNotebookSql(notebookId)}
+    ${guardIssueSql(notebookId, issue)}
     INSERT INTO pages (id, notebook_id, title, body, status, owner_id)
     VALUES (${sql(pageId)}, ${sql(notebookId)}, ${sql(title)}, ${sql(initialBody)}, '', ${sql(userId)});
+    ${issuePageCodeSql(pageId, issue)}
     UPDATE notebooks SET updated_at = datetime('now') WHERE id = ${sql(notebookId)};
     ${pageAuthorTagInsertSql(userId, pageId)}
     COMMIT;
   `);
-  recordPageAuditEvent(userId, pageId, "page.created", "created page");
+  const code = issue ? queryOne(`SELECT code FROM page_codes WHERE page_id = ${sql(pageId)}`)?.code : undefined;
+  recordPageAuditEvent(userId, pageId, "page.created", sourceId ? "created follow-up page" : "created page", { title, pageCode: code, sourcePageId: sourceId });
   queueSearchIndexForPage(pageId);
   return pageId;
 }
@@ -2844,6 +2879,7 @@ export function duplicatePage(userId: string, pageId: string) {
   `);
 
   const newPageId = randomUUID();
+  const issue = pageCodeIssue(notebookId);
   const copiedStorageKeys: string[] = [];
   const attachmentCopies = attachments.map((attachment) => {
     const originalName = attachment.original_name || "attachment.bin";
@@ -2881,9 +2917,12 @@ export function duplicatePage(userId: string, pageId: string) {
       `;
     }).join("\n");
     execSql(`
-      BEGIN;
+      BEGIN IMMEDIATE;
+      ${lockCodeNotebookSql(notebookId)}
+      ${guardIssueSql(notebookId, issue)}
       INSERT INTO pages (id, notebook_id, title, body, preview_text, status, owner_id)
       VALUES (${sql(newPageId)}, ${sql(notebookId)}, ${sql(title)}, ${sql(body)}, ${sql(bodyToEditorText(body).slice(0, 500))}, ${sql(page.status ?? "")}, ${sql(userId)});
+      ${issuePageCodeSql(newPageId, issue)}
       ${pageTagInsertSql(newPageId, tags)}
       ${attachmentCopies.map((attachment) => `
         INSERT INTO attachments (id, page_id, original_name, mime_type, size, storage_key, block_type, evernote_hash)

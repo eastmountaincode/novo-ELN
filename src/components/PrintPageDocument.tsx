@@ -16,6 +16,7 @@ export function PrintPageDocument({ page, notebook, content }: { page: PageEntry
     <article className="print-page-root" aria-hidden="true">
       <header className="print-page-header">
         {notebook?.name ? <p className="print-page-notebook">Notebook: {notebook.name}</p> : null}
+        {page.pageCode && <p className="print-page-notebook">{page.pageCode}</p>}
         <h1>{page.title || "Untitled"}</h1>
         <dl>
           <div>

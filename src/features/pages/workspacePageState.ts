@@ -8,6 +8,8 @@ function addPageToNotebooks(notebooks: Notebook[], page: PageEntry) {
     return {
       ...notebook,
       updatedAt: page.updatedAt,
+      ...(page.codeSeriesId && notebook.codeSeries ? { codeSeries: notebook.codeSeries.map(series => series.id === page.codeSeriesId
+        ? { ...series, lastNumber: Math.max(series.lastNumber, page.codeNumber ?? 0) } : series) } : {}),
       pages: [page, ...notebook.pages.filter((candidate) => candidate.id !== page.id)],
     };
   });

@@ -1,7 +1,7 @@
 import { bodyToEditorText } from "./editor";
 import { createSearchPresentation } from "./searchPresentation";
 import { execSql, isPostgresDatabase, queryOne, querySql, sql } from "./sqlite";
-import type { SearchField, SearchMatchType, SearchResult } from "./types";
+import type { SearchField, SearchMatchRange, SearchMatchType, SearchResult } from "./types";
 
 type SearchablePage = {
   pageId: string;
@@ -146,6 +146,25 @@ function insertSearchRows(rows: SearchablePage[]) {
 }
 
 export function searchWorkspace(userId: string, rawQuery: string, limit = 30, mode: SearchMode = "full", scope: SearchScope = {}): SearchResult[] {
+  const results = searchIndexedPages(userId, rawQuery, limit, mode, scope);
+  if (!results.length) return results;
+  const codes = new Map(querySql(`SELECT page_id, code FROM page_codes WHERE page_id IN (${inList(results.map(r => r.pageId))})`)
+    .map(row => [row.page_id, row.code]));
+  return results.map(result => {
+    const code = codes.get(result.pageId);
+    if (!code || !result.title.startsWith(code + " ")) return result;
+    const offset = code.length + 1;
+    const ranges = result.highlights?.title ?? [];
+    const clipped = (start: number, end: number): SearchMatchRange[] => ranges
+      .filter(([from, to]) => from < end && to > start)
+      .map(([from, to]) => [Math.max(from, start) - start, Math.min(to, end) - start]);
+    return { ...result, pageCode: code, title: result.title.slice(offset), highlights: {
+      code: clipped(0, code.length), title: clipped(offset, result.title.length), snippet: result.highlights?.snippet ?? [],
+    } };
+  });
+}
+
+function searchIndexedPages(userId: string, rawQuery: string, limit: number, mode: SearchMode, scope: SearchScope): SearchResult[] {
   const query = rawQuery.trim();
   const advancedScope = normalizeSearchScope(scope);
   const includeQuery = (advancedScope.includeTerms ?? []).filter((term) => !term.includes("*")).join(" ");
@@ -523,19 +542,20 @@ function getSearchablePages(whereClause = ""): SearchablePage[] {
     SELECT
       p.id AS page_id,
       p.notebook_id,
-      p.title,
+      COALESCE(pc.code || ' ', '') || p.title AS title,
       p.body,
       p.updated_at,
       n.name AS notebook_name,
       COALESCE(${tagAggregate}, '') AS tags,
       COALESCE(${attachmentAggregate}, '') AS attachments
     FROM pages p
+    LEFT JOIN page_codes pc ON pc.page_id = p.id
     JOIN notebooks n ON n.id = p.notebook_id
     LEFT JOIN page_tags pt ON pt.page_id = p.id
     LEFT JOIN tags t ON t.id = pt.tag_id
     LEFT JOIN attachments a ON a.page_id = p.id
     ${whereClause}
-    GROUP BY p.id, p.notebook_id, p.title, p.body, p.updated_at, n.name
+    GROUP BY p.id, p.notebook_id, p.title, pc.code, p.body, p.updated_at, n.name
   `));
 }
 

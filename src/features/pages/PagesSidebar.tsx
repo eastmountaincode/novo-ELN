@@ -30,7 +30,12 @@ const PAGE_SORT_OPTIONS: Array<{ key: PageSortKey; label: string }> = [
 
 const PAGE_SORT_STORAGE_KEY = "novo.pageSortKey";
 
-export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, pageMenuId, setPageMenuId, selectPage, createNewPage, creatingPage, canEdit, deletePage, movePage, duplicatePage, duplicatingPageId, searchTagSuggestions, collapsed, toggleCollapsed }: { selectedProject?: Project; selectedNotebook?: Notebook; selectedPage?: PageEntry; pageMenuId: string | null; setPageMenuId: (id: string | null) => void; selectPage: (project: Project, notebook: Notebook, page: PageEntry) => void; createNewPage: () => void; creatingPage: boolean; canEdit: boolean; deletePage: (page: PageEntry) => void; movePage: (page: PageEntry) => void; duplicatePage: (page: PageEntry) => void; duplicatingPageId: string; searchTagSuggestions: string[]; collapsed: boolean; toggleCollapsed: () => void }) {
+export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, pageMenuId, setPageMenuId, selectPage, createNewPage, followUpIds, creatingPage, canEdit, deletePage, movePage, duplicatePage, duplicatingPageId, searchTagSuggestions, collapsed, toggleCollapsed }: { selectedProject?: Project; selectedNotebook?: Notebook; selectedPage?: PageEntry; pageMenuId: string | null; setPageMenuId: (id: string | null) => void; selectPage: (project: Project, notebook: Notebook, page: PageEntry) => void; createNewPage: (sourceId?: string, seriesId?: string) => void; followUpIds: Set<string>; creatingPage: boolean; canEdit: boolean; deletePage: (page: PageEntry) => void; movePage: (page: PageEntry) => void; duplicatePage: (page: PageEntry) => void; duplicatingPageId: string; searchTagSuggestions: string[]; collapsed: boolean; toggleCollapsed: () => void }) {
+  const [chosenSeries, setChosenSeries] = useState("");
+  const series = selectedNotebook?.codeSeries ?? [];
+  const defaultSeries = series.find(s => s.isDefault);
+  const nextSeries = series.find(s => s.id === chosenSeries) ?? defaultSeries;
+
   const pages = useMemo(() => selectedNotebook?.pages ?? [], [selectedNotebook]);
   const [sortKey, setSortKey] = useState<PageSortKey>(readStoredPageSortKey);
   const [sortOptionsOpen, setSortOptionsOpen] = useState(false);
@@ -338,10 +343,13 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
         </div>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <button onClick={createNewPage} disabled={creatingPage || !selectedNotebook || !canEdit} className="inline-flex h-8 items-center gap-1.5 border bg-white px-2.5 text-sm font-medium hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60" style={{ borderColor: color, color }} title={canEdit ? "Create page" : "Viewer access cannot create pages"}>
+            <button onClick={() => createNewPage(undefined, defaultSeries && nextSeries?.id !== defaultSeries.id ? nextSeries?.id : undefined)} disabled={creatingPage || !selectedNotebook || !canEdit} className="inline-flex h-8 items-center gap-1.5 border bg-white px-2.5 text-sm font-medium hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60" style={{ borderColor: color, color }} title={canEdit ? "Create page" : "Viewer access cannot create pages"}>
               {creatingPage ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
               {creatingPage ? "Creating" : "Page"}
             </button>
+            {series.length > 1 && defaultSeries && canEdit && <select aria-label="Series for new pages" className="h-8 max-w-32 border border-slate-300 bg-white px-1 text-xs" value={nextSeries?.id} onChange={e => setChosenSeries(e.target.value)}>
+              {series.map(s => <option key={s.id} value={s.id}>{s.prefix}{s.lastNumber + 1}{s.suffix}</option>)}
+            </select>}
             <button
               type="button"
               onClick={() => setNotebookSearchOpen(true)}
@@ -538,6 +546,7 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
               menuOpen={pageMenuId === page.id}
               setMenuOpen={(open) => setPageMenuId(open ? page.id : null)}
               onClick={() => selectedProject && selectedNotebook && selectPage(selectedProject, selectedNotebook, page)}
+              onFollowUp={canEdit && followUpIds.has(page.id) ? () => createNewPage(page.id) : undefined}
               onDuplicate={canEdit ? () => duplicatePage(page) : undefined}
               duplicating={duplicatingPageId === page.id}
               onMove={canEdit ? () => movePage(page) : undefined}

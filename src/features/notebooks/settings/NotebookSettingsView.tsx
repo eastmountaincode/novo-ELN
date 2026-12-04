@@ -6,6 +6,7 @@ import { NotebookAccessList } from "@/features/notebooks/settings/NotebookAccess
 import { NotebookMemberRemovalModal } from "@/features/notebooks/settings/NotebookMemberRemovalModal";
 import { NotebookOverviewGroup } from "@/features/notebooks/settings/NotebookOverviewGroup";
 import { NotebookShareForm } from "@/features/notebooks/settings/NotebookShareForm";
+import { NotebookPageCodes } from "@/features/notebooks/settings/NotebookPageCodes";
 import { NotebookTitleTemplateSettings } from "@/features/notebooks/settings/NotebookTitleTemplateSettings";
 import { formatDateTime } from "@/lib/dateTime";
 import { formatBytes } from "@/lib/formatBytes";
@@ -169,7 +170,8 @@ export function NotebookSettingsView({
 
         {activeTab === "settings" ? (
           <div className="max-w-2xl space-y-6">
-            <NotebookTitleTemplateSettings
+            <NotebookPageCodes key={`${notebook.id}:${notebook.codeSeries?.find(s => s.isDefault)?.id ?? ""}`} notebook={notebook} canEdit={canEdit} onChanged={onChanged} />
+            {!notebook.codeSeries?.some(s => s.isDefault) && <NotebookTitleTemplateSettings
               key={JSON.stringify([notebook.id, notebook.pageTitleTemplate, notebook.pageTitleTemplateEnabled])}
               notebookId={notebook.id}
               savedValue={notebook.pageTitleTemplate ?? ""}
@@ -177,7 +179,7 @@ export function NotebookSettingsView({
               notebookColor={notebook.color}
               canEdit={canEdit}
               onChanged={onChanged}
-            />
+            />}
 
             {canEdit || canManage ? (
               <section className="border border-slate-200 bg-white p-4">

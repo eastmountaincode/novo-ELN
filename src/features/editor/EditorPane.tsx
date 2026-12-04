@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Download,
   FileSignature,
+  GitBranch,
   Flag,
   History,
   Lock,
@@ -55,6 +56,7 @@ type EditorPaneProps = {
   pageLoading: boolean;
   canEdit: boolean;
   canManageLock: boolean;
+  onFollowUp?: () => void;
   updatePage: (pageId: string, updater: PageUpdater) => void;
   openSpreadsheet: (attachment: InlineAttachmentAttrs, onSaved?: (attachment: InlineAttachmentAttrs) => void) => void;
   openPresentation: (attachment: InlineAttachmentAttrs) => void;
@@ -93,6 +95,7 @@ export function EditorPane({
   pageLoading,
   canEdit,
   canManageLock,
+  onFollowUp,
   updatePage,
   openSpreadsheet,
   openPresentation,
@@ -122,6 +125,13 @@ export function EditorPane({
   const locked = Boolean(page.lockedAt);
   const finalizedSignature = pageSignatures.find((signature) => signature.pageId === page.id) ?? null;
   const finalized = Boolean(finalizedSignature || page.finalizedAt);
+  const sourcePage = useMemo(() => {
+    if (!page.followUpToId) return undefined;
+    for (const book of selectedProject?.notebooks ?? []) {
+      const source = book.pages.find(entry => entry.id === page.followUpToId);
+      if (source) return source;
+    }
+  }, [page.followUpToId, selectedProject]);
   const titleFieldRef = useRef<HTMLTextAreaElement>(null);
   const pageActionsRef = useRef<HTMLDivElement>(null);
   const closeComments = useCallback(() => setCommentsOpen(false), []);
@@ -464,11 +474,16 @@ export function EditorPane({
     <>
       <section className="grid h-full min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden bg-white">
         <header className="border-b border-slate-200 px-6 py-4">
+          {page.pageCode && <div className="mb-1 flex flex-wrap items-baseline gap-x-4 text-xs text-slate-500">
+            <span className="font-medium">{page.pageCode}</span>
+            {sourcePage && <span>Follow-up to <a className="underline underline-offset-2 hover:text-slate-800" href={`/?page=${encodeURIComponent(sourcePage.id)}`}>{sourcePage.pageCode || sourcePage.title || "Untitled"}</a></span>}
+          </div>}
           <div className="flex min-w-0 items-start gap-3">
             <div className="flex min-w-0 flex-1 items-start gap-1.5">
               {locked ? <Lock size={16} strokeWidth={2.2} className="mt-1.5 shrink-0 text-slate-500" aria-label="Locked page" /> : null}
               {finalized ? <FileSignature size={16} strokeWidth={2.1} className="mt-1.5 shrink-0 text-slate-500" aria-label="Finalized page" /> : null}
               <textarea
+                aria-label="Page title"
                 ref={titleFieldRef}
                 rows={1}
                 value={page.title}
@@ -496,6 +511,7 @@ export function EditorPane({
               locked={locked}
               finalized={finalized}
               canManage={canManageLock}
+              onFollowUp={onFollowUp}
               blocked={pageController.lockBlocked}
               finalizationLoading={signaturesLoading}
               setLocked={pageController.setPageLocked}
@@ -632,6 +648,7 @@ function PageActionsMenu({
   finalizationLoading,
   setLocked,
   onFinalize,
+  onFollowUp,
 }: {
   menuRef: RefObject<HTMLDivElement | null>;
   open: boolean;
@@ -643,6 +660,7 @@ function PageActionsMenu({
   finalizationLoading: boolean;
   setLocked: (locked: boolean) => Promise<void>;
   onFinalize: () => void;
+  onFollowUp?: () => void;
 }) {
   const [pendingLock, setPendingLock] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -690,6 +708,7 @@ function PageActionsMenu({
           aria-label="Page actions"
           className="absolute right-0 top-10 z-30 w-52 border border-slate-800 bg-slate-950 py-1 text-slate-100 shadow-xl"
         >
+          {onFollowUp && <button type="button" onClick={() => { setOpen(false); onFollowUp(); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-white/10"><GitBranch size={14} />Add follow-up</button>}
           <button
             type="button"
             onClick={finalizePage}

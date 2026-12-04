@@ -10,6 +10,7 @@ import { ResizeHandle } from "@/features/app/ResizeHandle";
 import { useNovoDocumentTitle } from "@/features/app/useNovoDocumentTitle";
 import { UpdateAvailableBanner } from "@/features/app/UpdateAvailableBanner";
 import { AuthView } from "@/features/auth/AuthView";
+import { eligibleFollowUps } from "@/lib/pageCodeFormat";
 import { EditorPane } from "@/features/editor/EditorPane";
 import {
   cancelPageEditingSessionsRemoval,
@@ -392,6 +393,7 @@ export default function Home() {
   const selectedNotebook = selectedProject?.notebooks.find((notebook) => notebook.id === selectedNotebookId) ?? selectedProject?.notebooks[0];
   const selectedPage = selectedNotebook?.pages.find((page) => page.id === selectedPageId) ?? selectedNotebook?.pages[0];
   useNovoDocumentTitle(workspace && activeView === "project" && selectedPage ? selectedPage.title : null);
+  const followUpIds = useMemo(() => eligibleFollowUps(selectedNotebook?.pages ?? [], selectedNotebook?.codeSeries ?? []), [selectedNotebook]);
   const selectedNotebookCanEdit = canEditNotebook(workspace?.user, selectedNotebook);
   const selectedPageCanEdit = selectedNotebookCanEdit && !selectedPage?.lockedAt;
   const selectedPageCanManageLock = selectedNotebookCanEdit;
@@ -1062,16 +1064,16 @@ export default function Home() {
     await refreshWorkspace({ projectId: selectedProject?.id, notebookId: nameDialog.notebook.id, pageId: selectedPage?.id });
   }
 
-  async function createNewPage() {
+  async function createNewPage(sourcePageId?: string, seriesId?: string) {
     if (!selectedNotebook || !selectedNotebookCanEdit || creatingPage) return;
     setCreatingPage(true);
     try {
       const response = await fetch("/api/pages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ notebookId: selectedNotebook.id }),
+        body: JSON.stringify({ notebookId: selectedNotebook.id, sourcePageId, seriesId }),
       });
-      if (!response.ok) return;
+      if (!response.ok) throw new Error((await response.json()).error || "Could not create page.");
       const body = (await response.json()) as { pageId: string; page?: PageEntry };
       const createdPage = body.page;
       if (!createdPage) {
@@ -1084,6 +1086,8 @@ export default function Home() {
       setSelectedNotebookId(selectedNotebook.id);
       setSelectedPageId(createdPage.id);
       writePageUrl(createdPage.id, "push");
+    } catch (reason) {
+      window.alert(reason instanceof Error ? reason.message : "Could not create page.");
     } finally {
       setCreatingPage(false);
     }
@@ -1189,6 +1193,7 @@ export default function Home() {
               setPageMenuId={setPageMenuId}
               selectPage={selectPage}
               createNewPage={createNewPage}
+              followUpIds={followUpIds}
               creatingPage={creatingPage}
               canEdit={selectedNotebookCanEdit}
               deletePage={requestPageDelete}
@@ -1212,6 +1217,7 @@ export default function Home() {
                 pageLoading={!selectedPage.bodyLoaded || loadingPageId === selectedPage.id}
                 canEdit={selectedPageCanEdit}
                 canManageLock={selectedPageCanManageLock}
+                onFollowUp={selectedNotebookCanEdit && followUpIds.has(selectedPage.id) ? () => void createNewPage(selectedPage.id) : undefined}
                 updatePage={updatePage}
                 openSpreadsheet={openSpreadsheetModal}
                 openPresentation={setPresentationModal}

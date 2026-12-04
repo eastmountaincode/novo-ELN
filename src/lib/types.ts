@@ -265,6 +265,10 @@ export type AdminAppSettings = {
 };
 
 export type PageEntry = {
+  pageCode?: string;
+  codeSeriesId?: string;
+  codeNumber?: number;
+  followUpToId?: string;
   id: string;
   notebookId: string;
   title: string;
@@ -289,6 +293,7 @@ export type PageEntry = {
 };
 
 export type Notebook = {
+  codeSeries?: import("./pageCodeFormat").PageCodeSeries[];
   id: string;
   name: string;
   color: string;
@@ -329,6 +334,7 @@ export type SearchField = "title" | "body" | "tags" | "attachments";
 export type SearchMatchRange = [start: number, end: number];
 
 export type SearchResult = {
+  pageCode?: string;
   pageId: string;
   projectId: string;
   notebookId: string;
@@ -337,7 +343,7 @@ export type SearchResult = {
   notebookName: string;
   snippet: string;
   snippetField?: SearchField;
-  highlights?: { title: SearchMatchRange[]; snippet: SearchMatchRange[] };
+  highlights?: { code?: SearchMatchRange[]; title: SearchMatchRange[]; snippet: SearchMatchRange[] };
   updatedAt: string;
   matchType: SearchMatchType;
   score: number;

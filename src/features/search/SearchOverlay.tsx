@@ -318,11 +318,12 @@ function SearchResultButton({ result, onClick }: { result: HydratedSearchResult;
   const title = result.title || "Untitled";
   const field = result.snippetField;
   const snippet = result.snippet.trim();
-  const showExcerpt = field && field !== "title" && !result.highlights?.title.length && snippet.length > 0 && snippet !== title.trim();
+  const showExcerpt = field && field !== "title" && !result.highlights?.title.length && !result.highlights?.code?.length && snippet.length > 0 && snippet !== title.trim();
   return (
     <li className="relative border border-white/10 bg-slate-950 px-4 py-3 hover:border-white/25 focus-within:outline-2 focus-within:outline-cyan-300">
       <h3 className="text-sm font-semibold text-white">
         <button type="button" onClick={onClick} aria-describedby={detailsId} className="text-left wrap-anywhere after:absolute after:inset-0">
+          {result.pageCode && <span className="mb-1 block text-xs font-medium text-slate-400"><HighlightedSearchText text={result.pageCode} ranges={result.highlights?.code} /></span>}
           <HighlightedSearchText text={title} ranges={result.highlights?.title} />
         </button>
       </h3>

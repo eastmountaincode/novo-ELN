@@ -325,6 +325,8 @@ export type Workspace = {
 };
 
 export type SearchMatchType = "title" | "content" | "attachment" | "fuzzy";
+export type SearchField = "title" | "body" | "tags" | "attachments";
+export type SearchMatchRange = [start: number, end: number];
 
 export type SearchResult = {
   pageId: string;
@@ -334,6 +336,8 @@ export type SearchResult = {
   projectName: string;
   notebookName: string;
   snippet: string;
+  snippetField?: SearchField;
+  highlights?: { title: SearchMatchRange[]; snippet: SearchMatchRange[] };
   updatedAt: string;
   matchType: SearchMatchType;
   score: number;

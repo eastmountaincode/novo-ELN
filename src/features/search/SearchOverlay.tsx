@@ -1,8 +1,8 @@
 "use client";
 
-import { Check, Search, SlidersHorizontal, Tag, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { Notebook } from "@/lib/types";
+import { Check, FileText, Search, SlidersHorizontal, Tag, X } from "lucide-react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { Notebook, SearchMatchRange } from "@/lib/types";
 import { formatDateTime } from "@/lib/dateTime";
 import { colorWithAlpha, projectColor } from "@/lib/workspaceDisplay";
 import {
@@ -278,45 +278,71 @@ export function SearchOverlay({ query, setQuery, advancedFilters, setAdvancedFil
 }
 
 
-function SearchResultList({ loading, approxLoading, results, selectedPageId, selectResult, compact = false }: { loading: boolean; approxLoading?: boolean; results: HydratedSearchResult[]; selectedPageId?: string; selectResult: (result: HydratedSearchResult) => void; compact?: boolean }) {
+function SearchResultList({ loading, approxLoading, results, selectResult }: { loading: boolean; approxLoading?: boolean; results: HydratedSearchResult[]; selectResult: (result: HydratedSearchResult) => void }) {
   if (loading) return <p className="p-3 text-sm text-slate-400">Searching...</p>;
   if (!results.length) return <p className="p-3 text-sm text-slate-400">{approxLoading ? "Looking for approximate matches..." : "No matching pages."}</p>;
   return (
     <>
-      <div className={compact ? "space-y-2" : "divide-y divide-white/10 border border-white/10"}>
+      <p role="status" className="mb-2 text-[13px] font-medium text-slate-300">
+        {results.length === 1 ? "1 matching page" : `Showing ${results.length} matching pages`}
+      </p>
+      <ul className="space-y-2">
         {results.map((result) => (
           <SearchResultButton
             key={result.pageId}
             result={result}
-            active={selectedPageId === result.pageId}
-            compact={compact}
             onClick={() => selectResult(result)}
           />
         ))}
-      </div>
+      </ul>
       {approxLoading ? <p className="p-3 text-sm text-slate-400">Looking for approximate matches...</p> : null}
     </>
   );
 }
 
-function SearchResultButton({ result, active, compact, onClick }: { result: HydratedSearchResult; active: boolean; compact: boolean; onClick: () => void }) {
-  const label = result.matchType === "title" ? "Title" : result.matchType === "attachment" ? "Attachment" : result.matchType === "fuzzy" ? "Approximate" : "Text";
-  const color = projectColor(result.notebook ?? result.project);
+function HighlightedSearchText({ text, ranges = [] }: { text: string; ranges?: SearchMatchRange[] }) {
+  if (!ranges.length) return text;
+  return <>
+    {ranges.map(([start, end], index) => (
+      <Fragment key={start}>
+        {text.slice(index ? ranges[index - 1][1] : 0, start)}
+        <mark className="rounded-[2px] bg-cyan-900 px-[0.07em] text-cyan-100 underline decoration-cyan-400/70 underline-offset-2">{text.slice(start, end)}</mark>
+      </Fragment>
+    ))}
+    {text.slice(ranges[ranges.length - 1][1])}
+  </>;
+}
+
+const excerptLabels = { body: "Matching text", attachments: "Matching attachment", tags: "Matching tag" };
+
+function SearchResultButton({ result, onClick }: { result: HydratedSearchResult; onClick: () => void }) {
+  const detailsId = useId();
+  const title = result.title || "Untitled";
+  const field = result.snippetField;
+  const excerptLabel = field && field !== "title" && result.snippet && result.snippet.trim() !== title.trim() ? excerptLabels[field] : null;
   return (
-    <button
-      onClick={onClick}
-      className={`block w-full text-left ${compact ? `border p-3 ${active ? "" : "border-slate-200 bg-white hover:border-slate-400"}` : "bg-slate-950 px-4 py-3 hover:bg-white/5"}`}
-      style={compact && active ? { borderColor: color, backgroundColor: colorWithAlpha(color, 0.1) } : undefined}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className={`truncate text-sm font-semibold ${compact ? "text-slate-950" : "text-white"}`}>{result.title || "Untitled"}</h3>
-          <p className={`mt-1 truncate text-xs ${compact ? "text-slate-500" : "text-slate-500"}`}>{result.projectName} / {result.notebookName}</p>
+    <li className="relative grid grid-cols-[18px_minmax(0,1fr)] items-start gap-x-3 border border-slate-700 bg-slate-900 px-4 py-3.5 text-slate-100 hover:border-slate-500 hover:bg-slate-800 focus-within:outline-2 focus-within:outline-cyan-300">
+      <FileText size={18} className="mt-[3px] text-slate-300" aria-hidden="true" />
+      <div className="min-w-0">
+        <h3 className="text-[16px] leading-snug font-semibold text-slate-50 sm:text-[17px]">
+          <button type="button" onClick={onClick} aria-describedby={detailsId} className="text-left wrap-anywhere after:absolute after:inset-0">
+            <HighlightedSearchText text={title} ranges={result.highlights?.title} />
+          </button>
+        </h3>
+        <div id={detailsId}>
+          <p className="mt-1 text-[13px] wrap-anywhere text-slate-200"><span className="mr-2 text-[12px] font-medium text-slate-400">Notebook</span>{result.notebookName}</p>
+          {excerptLabel && (
+            <div className="my-3 border-l-2 border-slate-500 pl-3">
+              <p className="text-[12px] font-medium text-slate-300">{excerptLabel}</p>
+              <p className="mt-0.5 text-[14px] leading-relaxed wrap-anywhere text-slate-200">
+                <HighlightedSearchText text={result.snippet} ranges={result.highlights?.snippet} />
+              </p>
+            </div>
+          )}
+          {result.matchType === "fuzzy" && <p className="mt-1 text-[12px] text-slate-300">Approximate match</p>}
+          <p className="mt-2 text-[12px] text-slate-300"><span className="mr-2 font-medium">Updated</span><time dateTime={result.updatedAt.includes("T") ? result.updatedAt : `${result.updatedAt.replace(" ", "T")}Z`}>{formatDateTime(result.updatedAt)}</time></p>
         </div>
-        <span className={`shrink-0 px-2 py-1 text-[11px] font-medium ${compact ? "bg-slate-100 text-slate-600" : "bg-white/10 text-slate-300"}`}>{label}</span>
       </div>
-      {result.snippet ? <p className={`mt-2 max-h-10 overflow-hidden text-sm leading-5 ${compact ? "text-slate-600" : "text-slate-400"}`}>{result.snippet}</p> : null}
-      <p className="mt-2 text-xs text-slate-500">Updated {formatDateTime(result.updatedAt)}</p>
-    </button>
+    </li>
   );
 }

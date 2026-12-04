@@ -1,6 +1,7 @@
 import { bodyToEditorText } from "./editor";
+import { createSearchPresentation } from "./searchPresentation";
 import { execSql, isPostgresDatabase, queryOne, querySql, sql } from "./sqlite";
-import type { SearchMatchType, SearchResult } from "./types";
+import type { SearchField, SearchMatchType, SearchResult } from "./types";
 
 type SearchablePage = {
   pageId: string;
@@ -16,7 +17,6 @@ type SearchablePage = {
 type SearchMode = "full" | "fast" | "approx";
 type SearchFtsMode = "strict" | "relaxed" | "approx";
 type TokenExpansion = { token: string; terms: string[] };
-type SearchField = "title" | "body" | "tags" | "attachments";
 type SearchScope = { notebookId?: string; includeTerms?: string[]; excludeTerms?: string[]; tags?: string[]; fields?: string[] };
 
 const searchIndexQueueBatchSize = 25;
@@ -170,6 +170,7 @@ function searchPostgres(userId: string, query: string, limit: number, scope: Sea
 
   const tokens = tokenize(query);
   if (!tokens.length) return [];
+  const present = createSearchPresentation(query, tokens, scope);
   const accessCondition = searchAccessCondition(userId, "n", "nm");
   const notebookCondition = scope.notebookId ? `AND f.notebook_id = ${sql(scope.notebookId)}` : "";
   const advancedCondition = advancedSearchSqlCondition(scope);
@@ -228,7 +229,7 @@ function searchPostgres(userId: string, query: string, limit: number, scope: Sea
         title: row.title,
         projectName: "Notebooks",
         notebookName: row.notebook_name,
-        snippet: bestSubstringSnippet(row, scope.fields, query),
+        ...present(row),
         updatedAt: row.updated_at,
         matchType: titleMatchedTokenCount >= minimumMatchCount ? "title" : attachmentMatchedTokenCount >= minimumMatchCount ? "attachment" : "content",
         score: scoreFtsResult({
@@ -252,6 +253,8 @@ function searchPostgres(userId: string, query: string, limit: number, scope: Sea
       projectName: result.projectName,
       notebookName: result.notebookName,
       snippet: result.snippet,
+      snippetField: result.snippetField,
+      highlights: result.highlights,
       updatedAt: result.updatedAt,
       matchType: result.matchType,
       score: result.score,
@@ -288,6 +291,7 @@ function searchApproximate(userId: string, query: string, limit: number, scope: 
 function searchFts(userId: string, query: string, limit: number, mode: SearchFtsMode, customMatch = "", matchTokens?: string[], scope: SearchScope = {}): SearchResult[] {
   const queryTokens = tokenize(query);
   const tokens = matchTokens?.length ? matchTokens : queryTokens;
+  const present = createSearchPresentation(query, tokens, scope);
   const match = buildScopedFtsQuery(customMatch || buildFtsQuery(queryTokens, mode === "strict" ? "strict" : "relaxed"), scope.fields);
   if (!match) return [];
   const literal = `%${query.toLowerCase()}%`;
@@ -305,7 +309,6 @@ function searchFts(userId: string, query: string, limit: number, mode: SearchFts
       f.tags,
       f.attachments,
       f.updated_at,
-      snippet(search_pages_fts, -1, '', '', '...', 28) AS snippet,
       bm25(search_pages_fts, 0.0, 0.0, 8.0, 2.0, 2.0, 3.0, 0.0) AS bm25_score,
       CASE
         WHEN lower(f.title) LIKE ${sql(literal)} THEN 'title'
@@ -340,7 +343,7 @@ function searchFts(userId: string, query: string, limit: number, mode: SearchFts
         title: row.title,
         projectName: "Notebooks",
         notebookName: row.notebook_name,
-        snippet: cleanSnippet(row.snippet),
+        ...present(row),
         updatedAt: row.updated_at,
         matchType: matchType as SearchMatchType,
         score: scoreFtsResult({
@@ -364,6 +367,8 @@ function searchFts(userId: string, query: string, limit: number, mode: SearchFts
       projectName: result.projectName,
       notebookName: result.notebookName,
       snippet: result.snippet,
+      snippetField: result.snippetField,
+      highlights: result.highlights,
       updatedAt: result.updatedAt,
       matchType: result.matchType,
       score: result.score,
@@ -371,6 +376,7 @@ function searchFts(userId: string, query: string, limit: number, mode: SearchFts
 }
 
 function searchFilteredPages(userId: string, limit: number, scope: SearchScope): SearchResult[] {
+  const present = createSearchPresentation("", [], scope);
   const accessCondition = searchAccessCondition(userId, "n", "nm");
   const notebookCondition = scope.notebookId ? `AND f.notebook_id = ${sql(scope.notebookId)}` : "";
   const advancedCondition = advancedSearchSqlCondition(scope, { includeTextCandidates: true });
@@ -395,7 +401,6 @@ function searchFilteredPages(userId: string, limit: number, scope: SearchScope):
   `);
 
   return rows.filter((row) => rowMatchesAdvancedFilters(row, scope)).slice(0, limit).map((row): SearchResult => {
-    const searchableText = searchableTextForScope(row, scope.fields);
     return {
       pageId: row.page_id,
       projectId: "workspace",
@@ -403,7 +408,7 @@ function searchFilteredPages(userId: string, limit: number, scope: SearchScope):
       title: row.title,
       projectName: "Notebooks",
       notebookName: row.notebook_name,
-      snippet: cleanSnippet(searchableText).slice(0, 180),
+      ...present(row),
       updatedAt: row.updated_at,
       matchType: attachmentTermsMatch(scope.includeTerms ?? [], row.attachments) ? "attachment" : "content",
       score: 1,
@@ -414,6 +419,7 @@ function searchFilteredPages(userId: string, limit: number, scope: SearchScope):
 function searchExactSubstring(userId: string, query: string, limit: number, scope: SearchScope): SearchResult[] {
   const normalizedQuery = normalizeSearchText(query);
   if (!normalizedQuery) return [];
+  const present = createSearchPresentation(query, tokenize(query), scope);
   const accessCondition = searchAccessCondition(userId, "n", "nm");
   const notebookCondition = scope.notebookId ? `AND f.notebook_id = ${sql(scope.notebookId)}` : "";
   const advancedCondition = advancedSearchSqlCondition(scope);
@@ -452,7 +458,7 @@ function searchExactSubstring(userId: string, query: string, limit: number, scop
         title: row.title,
         projectName: "Notebooks",
         notebookName: row.notebook_name,
-        snippet: bestSubstringSnippet(row, scope.fields, query),
+        ...present(row),
         updatedAt: row.updated_at,
         matchType: titleMatch ? "title" : attachmentMatch ? "attachment" : "content",
         score: titleMatch ? 8 : attachmentMatch ? 6 : 5,
@@ -654,20 +660,6 @@ function scopedFieldMatches(row: Record<string, string>, fields: string[] | unde
   return scopedFields.includes(field) && normalizeSearchText(String(row[field] ?? "")).includes(normalizeSearchText(query));
 }
 
-function bestSubstringSnippet(row: Record<string, string>, fields: string[] | undefined, query: string) {
-  const scopedFields = normalizeSearchFields(fields ?? defaultSearchFields);
-  const normalizedQuery = normalizeSearchText(query);
-  const field = scopedFields.find((candidate) => normalizeSearchText(String(row[candidate] ?? "")).includes(normalizedQuery));
-  const value = cleanSnippet(String(field ? row[field] ?? "" : searchableTextForScope(row, fields)));
-  if (!normalizedQuery) return value.slice(0, 180);
-
-  const index = value.toLowerCase().indexOf(query.toLowerCase());
-  if (index < 0) return value.slice(0, 180);
-  const start = Math.max(0, index - 60);
-  const end = Math.min(value.length, index + query.length + 100);
-  return `${start > 0 ? "..." : ""}${value.slice(start, end)}${end < value.length ? "..." : ""}`;
-}
-
 function normalizeTermPattern(term: string) {
   return term
     .toLowerCase()
@@ -780,8 +772,4 @@ function levenshteinDistance(a: string, b: string) {
     }
   }
   return dp[a.length][b.length];
-}
-
-function cleanSnippet(value: string) {
-  return value.replace(/\s+/g, " ").trim();
 }

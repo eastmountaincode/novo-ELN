@@ -45,4 +45,24 @@ describe("Postgres search candidates", () => {
     expect(statement).toContain("%adora2b gfp%");
     expect(statement).toMatch(/ORDER BY\s+exact_phrase_match DESC,\s+title_matched_token_count DESC,/);
   });
+
+  it("distinguishes a title-only hit from a passage on the same page", async () => {
+    const { searchWorkspace } = await import("../src/lib/search");
+    const title = "Review-82 Sample inventory";
+    databaseMocks.querySql.mockReturnValue([{
+      page_id: "review-82", notebook_id: "reviews", notebook_name: "Reviews",
+      title, body: `${title}\nChecked the sample labels against the inventory.`,
+      attachments: "worksheet.xlsx", tags: "", updated_at: "2026-10-19 19:59:00",
+    }]);
+
+    const [titleHit] = searchWorkspace("admin-user", "Review-82");
+    expect(titleHit.snippetField).toBe("title");
+    expect(titleHit.highlights?.title).toEqual([[0, 9]]);
+    const [bodyHit] = searchWorkspace("admin-user", "sample labels");
+    expect(bodyHit.snippetField).toBe("body");
+    expect(bodyHit.highlights?.title).toEqual([]);
+    expect(bodyHit.snippet).toBe("Checked the sample labels against the inventory.");
+    expect(bodyHit.highlights?.snippet.map(([start, end]) => bodyHit.snippet.slice(start, end))).toEqual(["sample labels"]);
+    expect(searchWorkspace("admin-user", "worksheet.xlsx")[0].snippetField).toBe("attachments");
+  });
 });

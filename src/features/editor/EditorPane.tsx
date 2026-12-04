@@ -492,37 +492,39 @@ export function EditorPane({
     <>
       <section className="grid h-full min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden bg-white">
         <header className="border-b border-slate-200 px-6 py-4">
-          {page.pageCode && <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-            {effectiveCanEdit && !locked && !finalized && codeSeries && page.codeNumber
-              ? <PageCodeField code={page.pageCode} format={codeSeries} number={page.codeNumber} onSave={savePageCode} />
-              : <span className="page-code-badge">{page.pageCode}</span>}
-            {protectionIcons}
-            {sourcePage && <span className="text-xs text-slate-500">Follow-up to <a className="underline underline-offset-2 hover:text-slate-800" href={`/?page=${encodeURIComponent(sourcePage.id)}`}>{sourcePage.pageCode || sourcePage.title || "Untitled"}</a></span>}
-          </div>}
           <div className="flex min-w-0 items-start gap-3">
-            <div className="flex min-w-0 flex-1 items-start gap-1.5">
-              {!page.pageCode && (locked || finalized) && <span className="mt-1.5 flex items-center gap-1.5">{protectionIcons}</span>}
-              <textarea
-                aria-label="Page title"
-                placeholder={page.pageCode ? "Untitled" : undefined}
-                ref={titleFieldRef}
-                rows={1}
-                value={page.title}
-                readOnly={!effectiveCanEdit}
-                onChange={(event) => {
-                  if (!effectiveCanEdit) return;
-                  const title = event.target.value.replace(/\s*\n+\s*/g, " ");
-                  pageController.patchSelectedPage({ title });
-                  resizeTitleField(event.currentTarget);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter") return;
-                  event.preventDefault();
-                  event.currentTarget.blur();
-                }}
-                onBlur={(event) => effectiveCanEdit && void pageController.savePage({ title: event.target.value })}
-                className={`min-w-0 flex-1 resize-none overflow-hidden break-words bg-transparent py-1 text-4xl font-semibold leading-tight tracking-normal text-slate-950 outline-none [overflow-wrap:anywhere] ${effectiveCanEdit ? "" : "cursor-default"}`}
-              />
+            <div className="grid min-w-0 flex-1 gap-y-0.5">
+              <div className="flex min-w-0 items-start gap-1.5">
+                {!page.pageCode && (locked || finalized) && <span className="mt-1.5 flex items-center gap-1.5">{protectionIcons}</span>}
+                <textarea
+                  aria-label="Page title"
+                  placeholder={page.pageCode ? "Untitled" : undefined}
+                  ref={titleFieldRef}
+                  rows={1}
+                  value={page.title}
+                  readOnly={!effectiveCanEdit}
+                  onChange={(event) => {
+                    if (!effectiveCanEdit) return;
+                    const title = event.target.value.replace(/\s*\n+\s*/g, " ");
+                    pageController.patchSelectedPage({ title });
+                    resizeTitleField(event.currentTarget);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter") return;
+                    event.preventDefault();
+                    event.currentTarget.blur();
+                  }}
+                  onBlur={(event) => effectiveCanEdit && void pageController.savePage({ title: event.target.value })}
+                  className={`min-w-0 flex-1 resize-none overflow-hidden break-words bg-transparent py-1 text-4xl font-semibold leading-tight tracking-normal text-slate-950 outline-none [overflow-wrap:anywhere] ${effectiveCanEdit ? "" : "cursor-default"}`}
+                />
+              </div>
+              {page.pageCode && <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-slate-600">
+                {effectiveCanEdit && !locked && !finalized && codeSeries && page.codeNumber
+                  ? <PageCodeField code={page.pageCode} format={codeSeries} number={page.codeNumber} onSave={savePageCode} />
+                  : <span className="min-w-0 wrap-anywhere">{page.pageCode}</span>}
+                {protectionIcons}
+                {sourcePage && <span className="text-xs text-slate-500">Follow-up to <a className="underline underline-offset-2 hover:text-slate-800" href={`/?page=${encodeURIComponent(sourcePage.id)}`}>{sourcePage.pageCode || sourcePage.title || "Untitled"}</a></span>}
+              </div>}
             </div>
             {pageController.saving ? <span className="shrink-0 px-2 py-0.5 text-xs" style={{ backgroundColor: colorWithAlpha(color, 0.1), color }}>{pageController.saving}</span> : null}
             <PageActionsMenu

@@ -62,11 +62,16 @@ export function PageCard({
         className={`block min-w-0 w-full max-w-full overflow-hidden border p-3 pr-10 text-left ${active ? "" : "border-slate-200 bg-white hover:border-slate-400"}`}
         style={cardStyle}
       >
-        {page.pageCode && <span className="mb-2 flex items-center gap-1.5 text-sm"><span className="page-code-badge">{page.pageCode}</span>{protectionIcons}</span>}
         <h3 className="min-w-0 max-w-full break-words text-sm font-semibold leading-5 text-slate-900 [overflow-wrap:anywhere]">
           {!page.pageCode && protectionIcons}
           {page.title || "Untitled"}
         </h3>
+        {page.pageCode && (
+          <span className="mt-0.5 flex items-center gap-1.5 text-sm leading-5 text-slate-600">
+            <span className="min-w-0 wrap-anywhere">{page.pageCode}</span>
+            {protectionIcons}
+          </span>
+        )}
         <p className="mt-2 max-h-10 min-w-0 max-w-full overflow-hidden break-words text-sm leading-5 text-slate-500 [overflow-wrap:anywhere]">{previewText}</p>
         {(page.status || visibleTags.length > 0) ? (
           <div className="mt-3 flex flex-wrap gap-1.5">

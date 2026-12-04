@@ -113,24 +113,6 @@ input:disabled {
   font-weight: 300;
 }
 
-@layer components {
-  .page-code-badge {
-    @apply block w-fit min-w-0 max-w-full rounded-sm border border-slate-200 bg-slate-100 font-semibold leading-tight text-slate-700;
-    --code-padding: 0.4em;
-    padding: 0.14em var(--code-padding);
-    /* Hang the badge in the gutter so the code and subject start on the same line. */
-    margin-inline-start: calc(-1px - var(--code-padding));
-    overflow-wrap: anywhere;
-  }
-
-  @supports (text-box: trim-both cap alphabetic) {
-    .page-code-badge {
-      text-box: trim-both cap alphabetic;
-      padding-block: 0.36em;
-    }
-  }
-}
-
 .rich-text-surface {
   color: #0f172a;
   font-size: 1rem;

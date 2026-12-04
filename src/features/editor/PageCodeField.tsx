@@ -1,4 +1,4 @@
-import { Check, Pencil, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { PageCodeFormat } from "@/lib/pageCodeFormat";
 
@@ -54,10 +54,9 @@ export function PageCodeField({ code, number, format, onSave }: Props) {
 
   if (!draft) return (
     <button ref={trigger} type="button" aria-label={`Edit page code, ${code}`} title="Edit page code"
-      className="group/code flex min-w-0 max-w-full items-center gap-1.5 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-4"
+      className="min-h-6 min-w-0 max-w-full text-left wrap-anywhere decoration-slate-400 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
       onClick={() => setDraft({ original: code, value: code })}>
-      <span className="page-code-badge group-hover/code:border-slate-400">{code}</span>
-      <Pencil aria-hidden="true" className="size-3.5 shrink-0 text-slate-400 group-hover/code:text-slate-700" />
+      {code}
     </button>
   );
 
@@ -67,13 +66,11 @@ export function PageCodeField({ code, number, format, onSave }: Props) {
       if (event.key === "Escape" && !saving) { event.preventDefault(); event.stopPropagation(); close(); }
     }}>
       <div className="flex min-w-0 items-center gap-1">
-        <span className="page-code-badge min-w-0 border-slate-400 bg-white focus-within:outline-2 focus-within:outline-slate-500">
-          <input ref={input} aria-label="Page code" aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
-            autoComplete="off" spellCheck={false} maxLength={128} readOnly={saving}
-            size={Math.max(6, Math.min(68, draft.value.length + 1))}
-            className="block min-w-0 max-w-full border-0 bg-transparent p-0 outline-none"
-            value={draft.value} onChange={event => { setDraft({ ...draft, value: event.target.value }); setError(""); }} />
-        </span>
+        <input ref={input} aria-label="Page code" aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
+          autoComplete="off" spellCheck={false} maxLength={128} readOnly={saving}
+          size={Math.max(6, Math.min(68, draft.value.length + 1))}
+          className="block min-w-0 max-w-full border-b border-slate-400 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2"
+          value={draft.value} onChange={event => { setDraft({ ...draft, value: event.target.value }); setError(""); }} />
         <button type="submit" aria-label="Save page code" title="Save page code" disabled={saving}
           className="grid size-7 shrink-0 place-items-center rounded-sm text-slate-600 hover:bg-slate-100 disabled:opacity-50"><Check aria-hidden="true" size={15} /></button>
         <button type="button" aria-label="Cancel page code edit" title="Cancel" disabled={saving} onClick={close}

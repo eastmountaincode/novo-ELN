@@ -29,6 +29,7 @@ import { usePageAttachments } from "@/features/editor/attachments/usePageAttachm
 import { usePageEditorController } from "@/features/editor/page/usePageEditorController";
 import { PAGE_STATUS_OPTIONS, StatusDot } from "@/features/pages/PageStatus";
 import { PageCodeWarning } from "@/features/pages/PageCodeWarning";
+import { legacyTitleParts, titleWithLegacyPrefix } from "@/lib/pageCodeConflicts";
 import type { PageUpdater } from "@/features/pages/workspacePageState";
 import { attachmentIdsFromBody } from "@/lib/editor";
 import { formatBytes } from "@/lib/formatBytes";
@@ -127,6 +128,8 @@ export function EditorPane({
   const locked = Boolean(page.lockedAt);
   const finalizedSignature = pageSignatures.find((signature) => signature.pageId === page.id) ?? null;
   const finalized = Boolean(finalizedSignature || page.finalizedAt);
+  const legacy = !page.pageCode ? legacyTitleParts(selectedNotebook, page.id, page.title) : undefined;
+  const displayCode = page.pageCode || legacy?.code;
   const codeSeries = selectedNotebook?.codeSeries?.find(series => series.id === page.codeSeriesId);
   const protectionIcons = <>
     {locked && <Lock size={16} strokeWidth={2.2} className="shrink-0 text-slate-500" aria-label="Locked page" />}
@@ -496,19 +499,18 @@ export function EditorPane({
           <div className="flex min-w-0 items-start gap-3">
             <div className="grid min-w-0 flex-1 gap-y-0.5">
               <div className="flex min-w-0 items-start gap-1.5 text-base font-semibold leading-snug">
-                {!page.pageCode && (locked || finalized) && <span className="mt-1.5 flex items-center gap-1.5">{protectionIcons}</span>}
-                {!page.pageCode && <PageCodeWarning notebook={selectedNotebook} pageId={page.id} className="mt-1" />}
+                {!displayCode && (locked || finalized) && <span className="mt-1.5 flex items-center gap-1.5">{protectionIcons}</span>}
                 <textarea
                   aria-label="Page title"
-                  placeholder={page.pageCode ? "Untitled" : undefined}
+                  placeholder={displayCode ? "Untitled" : undefined}
                   ref={titleFieldRef}
                   rows={1}
-                  value={page.title}
+                  value={legacy?.subject ?? page.title}
                   readOnly={!effectiveCanEdit}
                   onChange={(event) => {
                     if (!effectiveCanEdit) return;
                     const title = event.target.value.replace(/\s*\n+\s*/g, " ");
-                    pageController.patchSelectedPage({ title });
+                    pageController.patchSelectedPage({ title: titleWithLegacyPrefix(legacy, title) });
                     resizeTitleField(event.currentTarget);
                   }}
                   onKeyDown={(event) => {
@@ -516,14 +518,14 @@ export function EditorPane({
                     event.preventDefault();
                     event.currentTarget.blur();
                   }}
-                  onBlur={(event) => effectiveCanEdit && void pageController.savePage({ title: event.target.value })}
+                  onBlur={(event) => effectiveCanEdit && void pageController.savePage({ title: titleWithLegacyPrefix(legacy, event.target.value) })}
                   className={`min-w-0 flex-1 resize-none overflow-hidden break-words bg-transparent pt-1 text-slate-950 outline-none [overflow-wrap:anywhere] ${effectiveCanEdit ? "" : "cursor-default"}`}
                 />
               </div>
-              {page.pageCode && <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-slate-600">
-                {effectiveCanEdit && !locked && !finalized && codeSeries && page.codeNumber
+              {displayCode && <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-slate-600">
+                {page.pageCode && effectiveCanEdit && !locked && !finalized && codeSeries && page.codeNumber
                   ? <PageCodeField code={page.pageCode} format={codeSeries} number={page.codeNumber} onSave={savePageCode} />
-                  : <span className="min-w-0 wrap-anywhere">{page.pageCode}</span>}
+                  : <span className="min-w-0 wrap-anywhere">{displayCode}</span>}
                 <PageCodeWarning notebook={selectedNotebook} pageId={page.id} />
                 {protectionIcons}
                 {sourcePage && <span className="text-xs text-slate-500">Follow-up to <a className="underline underline-offset-2 hover:text-slate-800" href={`/?page=${encodeURIComponent(sourcePage.id)}`}>{sourcePage.pageCode || sourcePage.title || "Untitled"}</a></span>}

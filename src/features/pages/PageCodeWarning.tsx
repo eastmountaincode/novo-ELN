@@ -58,7 +58,8 @@ function ConflictDialog({ conflict, notebookName, onClose }: { conflict: PageCod
               <a href={`/?page=${encodeURIComponent(page.id)}`} target="_blank" rel="noopener noreferrer"
                 className="flex items-start justify-between gap-3 px-4 py-3 text-slate-900 hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-cyan-700">
                 <div className="min-w-0">
-                  <div className="wrap-anywhere text-sm font-semibold">{differentLabels && page.code !== page.subject ? page.code + " " : ""}{page.subject}</div>
+                  <div className="wrap-anywhere text-sm font-semibold">{page.subject || "Untitled"}</div>
+                  {differentLabels && <div className="text-sm text-slate-600">{page.code}</div>}
                   <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-600">
                     {page.author && <span>{page.author}</span>}
                     <span>Created {formatDateTime(page.createdAt)}</span>

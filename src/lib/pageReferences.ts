@@ -1,3 +1,4 @@
+import { pageCodeEntries } from "./pageCodes";
 import { queryOne, querySql, sql } from "./sqlite";
 import type { PageReferenceSuggestion } from "./pageReferenceTypes";
 
@@ -9,7 +10,7 @@ export function suggestPageReferences(userId: string, query: string, currentPage
   return querySql(`
     SELECT p.id, p.title, pc.code, n.name AS notebook_name, p.updated_at
     FROM pages p
-    LEFT JOIN page_codes pc ON pc.page_id = p.id
+    LEFT JOIN ${pageCodeEntries} pc ON pc.page_id = p.id
     JOIN notebooks n ON n.id = p.notebook_id
     WHERE ${user.role === "admin" ? "1=1" : `EXISTS (
       SELECT 1 FROM notebook_members nm

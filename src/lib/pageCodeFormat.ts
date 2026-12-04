@@ -34,11 +34,16 @@ export function inspectLegacyCodes(pages: readonly LegacyPage[], format: PageCod
   const counts = new Map<string, number>();
   const partCounts = new Map<string, number>();
   const issuedLabels = new Set(pages.flatMap(page => page.pageCode ? [page.pageCode.toLowerCase()] : []));
+  const issuedSlots = new Set<string>();
   if (format.prefix) {
     const head = new RegExp("^" + literal(format.prefix) + "(\\d+)", "i");
     const tail = new RegExp("^([a-z]*?)(\\d*)" + literal(format.suffix) + "(?=$|[\\s:;.,(/_–—-])", "i");
     for (const page of pages) {
-      if (page.pageCode) continue;
+      if (page.pageCode) {
+        const issued = parsePageCodeEdit(page.pageCode, format, 0);
+        if (issued && issued.code.toLowerCase() === page.pageCode.toLowerCase()) issuedSlots.add(`${issued.number}/${issued.part}`);
+        continue;
+      }
       const title = page.title.trimStart();
       const start = head.exec(title);
       if (!start) continue;
@@ -69,7 +74,7 @@ export function inspectLegacyCodes(pages: readonly LegacyPage[], format: PageCod
   for (const row of rows) {
     if (row.issue) continue;
     const key = row.code.toLowerCase();
-    if (issuedLabels.has(key)) row.issue = "Code already assigned";
+    if (issuedLabels.has(key) || issuedSlots.has(`${row.number}/${row.part}`)) row.issue = "Code already assigned";
     else if ((counts.get(key) ?? 0) > 1 || (partCounts.get(`${row.number}/${row.part}`) ?? 0) > 1) row.issue = "Duplicate code";
   }
   return { rows, families, highest };

@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { getPageStatusLabel, StatusDot } from "@/features/pages/PageStatus";
 import { PageCodeWarning } from "@/features/pages/PageCodeWarning";
 import { formatDateTime } from "@/lib/dateTime";
+import { legacyTitleParts } from "@/lib/pageCodeConflicts";
 import { bodyToEditorText } from "@/lib/editor";
 import type { Notebook, PageEntry } from "@/lib/types";
 import { colorWithAlpha, normalizeColor } from "@/lib/workspaceDisplay";
@@ -51,6 +52,8 @@ export function PageCard({
   const fileLabel = fileCount ? `${fileCount} files` : "No files";
   const color = normalizeColor(accentColor);
   const finalized = Boolean(page.finalizedAt);
+  const legacy = !page.pageCode ? legacyTitleParts(notebook, page.id, page.title) : undefined;
+  const code = page.pageCode || legacy?.code;
   const protectionIcons = <>
     {page.lockedAt && <Lock size={13} strokeWidth={2.2} className="mr-1 inline-block align-[-1px] text-slate-500" aria-label="Locked page" />}
     {finalized && <FileSignature size={13} strokeWidth={2.1} className="mr-1 inline-block align-[-1px] text-slate-500" aria-label="Finalized page" />}
@@ -65,15 +68,15 @@ export function PageCard({
         style={cardStyle}
       >
         <h3 className="flex min-w-0 max-w-full items-start gap-1 break-words text-sm font-semibold leading-5 text-slate-900 [overflow-wrap:anywhere]">
-          {!page.pageCode && <PageCodeWarning notebook={notebook} pageId={page.id} />}
           <button type="button" onClick={onClick} className="min-w-0 cursor-pointer text-left after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-cyan-700">
-            {!page.pageCode && protectionIcons}
-            {page.title || "Untitled"}
+            {!code && protectionIcons}
+            {(legacy?.subject ?? page.title) || "Untitled"}
+            {code && <span className="sr-only"> {code}</span>}
           </button>
         </h3>
-        {page.pageCode && (
+        {code && (
           <span className="mt-0.5 flex items-center gap-1.5 text-sm leading-5 text-slate-600">
-            <span className="min-w-0 wrap-anywhere">{page.pageCode}</span>
+            <span className="min-w-0 wrap-anywhere">{code}</span>
             <PageCodeWarning notebook={notebook} pageId={page.id} />
             {protectionIcons}
           </span>

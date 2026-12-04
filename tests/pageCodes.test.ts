@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { inspectLegacyCodes, parsePageCodeEdit } from "../src/lib/pageCodeFormat";
-import { pageCodeConflict } from "../src/lib/pageCodeConflicts";
+import { legacyTitleParts, pageCodeConflict, titleWithLegacyPrefix } from "../src/lib/pageCodeConflicts";
 
 let dir: string;
 beforeEach(async () => {
@@ -179,7 +179,7 @@ it("keeps series independent, handles fixed suffixes and letters beyond Z, and s
   expect(store.getPage("owner", id).pageCode).toBe(code);
 });
 
-it("adopts existing editable titles in place, retains original titles in the audit log, and leaves protected and ambiguous pages intact", async () => {
+it("adopts editable titles in place, retains duplicate labels and original titles, and leaves protected pages intact", async () => {
   const store = await import("../src/lib/store");
   const { execSql, queryOne, querySql } = await import("../src/lib/sqlite");
   const { updateSearchIndexForPage, searchWorkspace } = await import("../src/lib/search");
@@ -194,12 +194,16 @@ it("adopts existing editable titles in place, retains original titles in the aud
   updateSearchIndexForPage("b");
   expect(() => store.applyNotebookPageCodes("viewer", "book", seriesId)).toThrow(/Forbidden/);
   expect(() => store.applyNotebookPageCodes("owner", "other", seriesId)).toThrow();
-  expect(store.applyNotebookPageCodes("editor", "book", seriesId)).toBe(2);
+  expect(store.applyNotebookPageCodes("editor", "book", seriesId)).toBe(6);
   expect(store.applyNotebookPageCodes("editor", "book", seriesId)).toBe(0);
   expect(store.getPage("viewer", "b")).toMatchObject({ pageCode: "Run-23B", title: "Repeat", body: "Original notes", updatedAt: "2020-02-03 12:00:00" });
   expect(store.getPage("viewer", "code-only")).toMatchObject({ pageCode: "Run-24", title: "" });
   expect(store.getWorkspace("viewer").notebooks[0].pages.find(p => p.id === "b")).toMatchObject({ pageCode: "Run-23B", title: "Repeat" });
   expect(querySql("SELECT page_id FROM page_codes ORDER BY page_id").map(p => p.page_id)).toEqual(["b", "code-only"]);
+  expect(querySql("SELECT page_id, code FROM historical_page_codes ORDER BY page_id")).toEqual([
+    { page_id: "also-first", code: "Run-25A" }, { page_id: "duplicate1", code: "Run-20" },
+    { page_id: "duplicate2", code: "Run-20" }, { page_id: "first", code: "Run-25" },
+  ]);
   expect(store.getPage("viewer", "base").title).toBe("Run-23 Baseline");
   const event = queryOne("SELECT actor_user_id,metadata_json FROM audit_events WHERE page_id='b' AND action='page.code.assigned'");
   expect(event?.actor_user_id).toBe("editor");
@@ -208,6 +212,55 @@ it("adopts existing editable titles in place, retains original titles in the aud
   expect(suggestPageReferences("viewer","Repeat")[0].id).toBe("b");
   expect(store.getPage("owner",store.createPage("owner","book","b")).pageCode).toBe("Run-23C");
   expect(store.getPage("owner",store.createPage("owner","book")).pageCode).toBe("Run-26");
+});
+
+it("keeps duplicate codes separate from editable subjects, searchable, and flagged until they differ", async () => {
+  const store = await import("../src/lib/store");
+  const { queryOne } = await import("../src/lib/sqlite");
+  const { searchWorkspace, updateSearchIndexForPage } = await import("../src/lib/search");
+  const { suggestPageReferences } = await import("../src/lib/pageReferences");
+  store.updateNotebookPageCodes("owner", "book", format);
+  const book = () => store.getWorkspace("viewer").notebooks.find(n => n.id === "book")!;
+  const seriesId = book().codeSeries![0].id;
+  for (const page of ["duplicate1", "duplicate2"]) updateSearchIndexForPage(page);
+  const original = store.getPage("viewer", "duplicate1");
+  store.applyNotebookPageCodes("editor", "book", seriesId);
+  expect(store.getPage("viewer", "duplicate1")).toMatchObject({ title: "One", pageCode: "Run-20", updatedAt: original.updatedAt, createdAt: original.createdAt });
+  expect(store.getPage("viewer", "duplicate2")).toMatchObject({ title: "Two", pageCode: "Run-20" });
+  expect(pageCodeConflict(book(), "duplicate1")?.pages.map(p => p.subject).sort()).toEqual(["One", "Two"]);
+  const hits = searchWorkspace("viewer", "Run-20").filter(hit => hit.pageCode === "Run-20");
+  expect(hits.map(hit => hit.title).sort()).toEqual(["One", "Two"]);
+  for (const hit of hits) {
+    expect(hit.highlights?.code?.length).toBeGreaterThan(0);
+    expect(hit.highlights?.title).toEqual([]);
+  }
+  expect(suggestPageReferences("viewer", "Run-20").map(p => p.title).sort()).toEqual(["Run-20 One", "Run-20 Two"]);
+  expect(store.updatePage("editor", "duplicate2", {title: "Renamed"})).toBe(true);
+  expect(store.getPage("viewer", "duplicate2")).toMatchObject({ title: "Renamed", pageCode: "Run-20" });
+  expect(() => store.updatePageCode("editor", "duplicate2", "Run-20", "23B")).toThrow(/already in use/);
+  expect(store.updatePageCode("editor", "duplicate2", "Run-20", "B").pageCode).toBe("Run-20B");
+  expect(store.updatePageCode("editor", "duplicate2", "Run-20", "B").pageCode).toBe("Run-20B");
+  expect(pageCodeConflict(book(), "duplicate1")).toBeUndefined();
+  expect(pageCodeConflict(book(), "duplicate2")).toBeUndefined();
+  expect(store.getPage("viewer", "duplicate1")).toMatchObject({title: "One", pageCode: "Run-20"});
+  expect(queryOne("SELECT title FROM search_pages_fts WHERE page_id='duplicate2'")?.title).toBe("Run-20B Renamed");
+  expect(store.applyNotebookPageCodes("editor", "book", seriesId)).toBe(0);
+});
+
+it("displays the split on a locked historical title and keeps the original separator through subject edits", async () => {
+  const store = await import("../src/lib/store");
+  store.updatePage("editor", "duplicate1", {title: "  Run-20:  One"});
+  store.setPageLocked("owner", "duplicate1", true);
+  store.updateNotebookPageCodes("owner", "book", format);
+  const book = () => store.getWorkspace("viewer").notebooks.find(n => n.id === "book")!;
+  store.applyNotebookPageCodes("owner", "book", book().codeSeries![0].id);
+  const record = store.getPage("viewer", "duplicate1");
+  expect(record.title).toBe("  Run-20:  One");
+  const parts = legacyTitleParts(book(), record.id, record.title);
+  expect(parts).toMatchObject({code: "Run-20", subject: "One"});
+  expect(titleWithLegacyPrefix(parts, "Two")).toBe("  Run-20:  Two");
+  expect(pageCodeConflict(book(), record.id)?.pages).toHaveLength(2);
+  expect(titleWithLegacyPrefix({code: "Run-20", prefix: "Run-20"}, "Subject")).toBe("Run-20 Subject");
 });
 
 it("preserves Unicode subjects and indexes the split once, including when a retired code is typed in another legacy title", async () => {

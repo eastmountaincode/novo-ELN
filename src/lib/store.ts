@@ -9,7 +9,7 @@ import { buildPageFinalizationPackage } from "./pageFinalizationPackage";
 import { pageSignatureMeaningOption, type PageSignatureMeaning } from "./pageSignatureMeaning";
 import { calculatePageRecordHash, stableJsonStringify, type PageRecordManifest } from "./pageRecordPackage";
 import { proofDir, uploadDir } from "./paths";
-import { adoptLegacyPageCodes, configureCodeSeries, editIssuedPageCode, ensurePageCodeSchema, guardIssueSql, issuePageCodeSql, lockCodeNotebookSql, pageCodeIssue, toCodeSeries } from "./pageCodes";
+import { adoptLegacyPageCodes, configureCodeSeries, editIssuedPageCode, ensurePageCodeSchema, guardIssueSql, issuePageCodeSql, lockCodeNotebookSql, pageCodeEntries, pageCodeIssue, toCodeSeries } from "./pageCodes";
 import type { PageCodeFormat } from "./pageCodeFormat";
 import { ensurePostgresDatabase } from "./postgresSchema";
 import { deleteSearchIndexForNotebook, deleteSearchIndexForPage, queueSearchIndexForNotebook, queueSearchIndexForPage, rebuildSearchIndex, scheduleSearchIndexDrain } from "./search";
@@ -1845,7 +1845,7 @@ export function getWorkspace(userId: string): Workspace {
           p.created_at,
           p.updated_at
         FROM pages p
-        LEFT JOIN page_codes pc ON pc.page_id = p.id
+        LEFT JOIN ${pageCodeEntries} pc ON pc.page_id = p.id
         LEFT JOIN pages origin ON origin.id = pc.source_page_id
         JOIN users u ON u.id = p.owner_id
         LEFT JOIN users locker ON locker.id = p.locked_by
@@ -1975,7 +1975,7 @@ export function getPage(userId: string, pageId: string): PageEntry {
       p.created_at,
       p.updated_at
     FROM pages p
-    LEFT JOIN page_codes pc ON pc.page_id = p.id
+    LEFT JOIN ${pageCodeEntries} pc ON pc.page_id = p.id
     LEFT JOIN pages origin ON origin.id = pc.source_page_id
     JOIN users u ON u.id = p.owner_id
     LEFT JOIN users locker ON locker.id = p.locked_by

@@ -1,7 +1,8 @@
 import { bodyToEditorText } from "./editor";
-import { createSearchPresentation } from "./searchPresentation";
+import { createSearchPresentation, splitSearchPageCode } from "./searchPresentation";
+import { pageCodeEntries } from "./pageCodes";
 import { execSql, isPostgresDatabase, queryOne, querySql, sql } from "./sqlite";
-import type { SearchField, SearchMatchRange, SearchMatchType, SearchResult } from "./types";
+import type { SearchField, SearchMatchType, SearchResult } from "./types";
 
 type SearchablePage = {
   pageId: string;
@@ -148,19 +149,12 @@ function insertSearchRows(rows: SearchablePage[]) {
 export function searchWorkspace(userId: string, rawQuery: string, limit = 30, mode: SearchMode = "full", scope: SearchScope = {}): SearchResult[] {
   const results = searchIndexedPages(userId, rawQuery, limit, mode, scope);
   if (!results.length) return results;
-  const codes = new Map(querySql(`SELECT page_id, code FROM page_codes WHERE page_id IN (${inList(results.map(r => r.pageId))})`)
+  const codes = new Map(querySql(`SELECT page_id, code FROM ${pageCodeEntries} pc WHERE page_id IN (${inList(results.map(r => r.pageId))})`)
     .map(row => [row.page_id, row.code]));
   return results.map(result => {
     const code = codes.get(result.pageId);
-    if (!code || !result.title.startsWith(code + " ")) return result;
-    const offset = code.length + 1;
-    const ranges = result.highlights?.title ?? [];
-    const clipped = (start: number, end: number): SearchMatchRange[] => ranges
-      .filter(([from, to]) => from < end && to > start)
-      .map(([from, to]) => [Math.max(from, start) - start, Math.min(to, end) - start]);
-    return { ...result, pageCode: code, title: result.title.slice(offset), highlights: {
-      code: clipped(0, code.length), title: clipped(offset, result.title.length), snippet: result.highlights?.snippet ?? [],
-    } };
+    if (!code || (result.title !== code && !result.title.startsWith(code + " "))) return result;
+    return splitSearchPageCode(result, code, result.title.slice(code.length + 1));
   });
 }
 
@@ -549,7 +543,7 @@ function getSearchablePages(whereClause = ""): SearchablePage[] {
       COALESCE(${tagAggregate}, '') AS tags,
       COALESCE(${attachmentAggregate}, '') AS attachments
     FROM pages p
-    LEFT JOIN page_codes pc ON pc.page_id = p.id
+    LEFT JOIN ${pageCodeEntries} pc ON pc.page_id = p.id
     JOIN notebooks n ON n.id = p.notebook_id
     LEFT JOIN page_tags pt ON pt.page_id = p.id
     LEFT JOIN tags t ON t.id = pt.tag_id

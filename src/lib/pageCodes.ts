@@ -2,6 +2,13 @@ import { randomUUID } from "node:crypto";
 import { inspectLegacyCodes, parsePageCodeEdit, type PageCodeFormat, type PageCodeSeries } from "./pageCodeFormat";
 import { execSql, isPostgresDatabase, queryOne, querySql, sql, type SqlRow } from "./sqlite";
 
+// Issued codes keep their unique constraints. Historical pages can each retain the same label.
+export const pageCodeEntries = `(
+  SELECT page_id, issuing_notebook_id, series_id, number, part, code, source_page_id, 0 AS historical FROM page_codes
+  UNION ALL
+  SELECT page_id, issuing_notebook_id, series_id, number, part, code, CAST(NULL AS TEXT), 1 FROM historical_page_codes
+)`;
+
 export function ensurePageCodeSchema() {
   execSql(`
     CREATE TABLE IF NOT EXISTS page_code_series (
@@ -30,6 +37,15 @@ export function ensurePageCodeSchema() {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS page_codes_label ON page_codes(issuing_notebook_id, lower(code));
     CREATE INDEX IF NOT EXISTS page_codes_source ON page_codes(source_page_id);
+    CREATE TABLE IF NOT EXISTS historical_page_codes (
+      id TEXT PRIMARY KEY,
+      page_id TEXT UNIQUE REFERENCES pages(id) ON DELETE SET NULL,
+      issuing_notebook_id TEXT NOT NULL, series_id TEXT NOT NULL,
+      number INTEGER NOT NULL, part INTEGER NOT NULL, code TEXT NOT NULL,
+      FOREIGN KEY (series_id, number) REFERENCES page_code_families(series_id, number)
+    );
+    CREATE INDEX IF NOT EXISTS historical_page_codes_label ON historical_page_codes(issuing_notebook_id, lower(code));
+    CREATE INDEX IF NOT EXISTS historical_page_codes_slot ON historical_page_codes(series_id, number, part);
   `);
 }
 
@@ -38,7 +54,7 @@ export function toCodeSeries(row: SqlRow): PageCodeSeries {
 }
 
 function legacyPages(notebookId: string) {
-  return querySql(`SELECT p.id, p.title FROM pages p LEFT JOIN page_codes pc ON pc.page_id = p.id
+  return querySql(`SELECT p.id, p.title FROM pages p LEFT JOIN ${pageCodeEntries} pc ON pc.page_id = p.id
     WHERE p.notebook_id = ${sql(notebookId)} AND pc.page_id IS NULL`).map(p => ({ id: p.id, title: p.title }));
 }
 
@@ -113,33 +129,36 @@ export function adoptLegacyPageCodes(userId: string, notebookId: string, seriesI
   if (!selected) throw new Error("Select the notebook’s default series first.");
   const pages = querySql(`SELECT p.id, p.title, p.locked_at, pc.code,
     (SELECT max(created_at) FROM page_signatures WHERE page_id=p.id) AS finalized_at
-    FROM pages p LEFT JOIN page_codes pc ON pc.page_id=p.id WHERE p.notebook_id=${book}`)
+    FROM pages p LEFT JOIN ${pageCodeEntries} pc ON pc.page_id=p.id WHERE p.notebook_id=${book}`)
     .map(p => ({ id: p.id, title: p.title, lockedAt: p.locked_at, finalizedAt: p.finalized_at, pageCode: p.code }));
   const { rows, families, highest } = inspectLegacyCodes(pages, { prefix: selected.prefix, suffix: selected.suffix });
   // Moved and deleted pages also hold their original codes.
-  const reserved = querySql(`SELECT series_id, number, part, code FROM page_codes WHERE issuing_notebook_id=${book}`);
+  const reserved = querySql(`SELECT series_id, number, part, code FROM ${pageCodeEntries} pc WHERE issuing_notebook_id=${book}`);
   const labels = new Set(reserved.map(r => r.code.toLowerCase()));
   const slots = new Set(reserved.filter(r => r.series_id === seriesId).map(r => r.number + "/" + r.part));
-  const candidates = rows.filter(r => !r.issue && !r.protectedReason && !labels.has(r.code.toLowerCase()) && !slots.has(r.number + "/" + r.part));
+  const candidates = rows.filter(r => !r.protectedReason && (
+    r.issue === "Duplicate code" || r.issue === "Code already assigned" ||
+    (!r.issue && !labels.has(r.code.toLowerCase()) && !slots.has(r.number + "/" + r.part))
+  ));
   if (!candidates.length) return 0;
   const values = candidates.map(r => {
     // SQL substr counts characters. JS slice counts UTF-16 code units.
     const subjectStart = Array.from(r.title.slice(0, r.title.length - r.subject.length)).length + 1;
-    return `(${sql(r.id)}, ${sql(r.code)}, ${r.number}, ${r.part}, ${subjectStart}, ${sql(randomUUID())})`;
+    return `(${sql(r.id)}, ${sql(r.title)}, ${sql(r.code)}, ${r.number}, ${r.part}, ${subjectStart}, ${r.issue ? 1 : 0}, ${sql(randomUUID())})`;
   });
   const json = isPostgresDatabase() ? "json_build_object" : "json_object";
   const indexedTitle = "(SELECT c.code || ' ' || c.subject FROM code_matches c WHERE c.id=search_pages_fts.page_id)";
   execSql(`BEGIN IMMEDIATE;
     ${lockCodeNotebookSql(notebookId)}
-    CREATE TEMP TABLE code_candidates (id TEXT PRIMARY KEY, code TEXT, number INTEGER, part INTEGER, subject_start INTEGER, event_id TEXT);
+    CREATE TEMP TABLE code_candidates (id TEXT PRIMARY KEY, original_title TEXT, code TEXT, number INTEGER, part INTEGER, subject_start INTEGER, historical INTEGER, event_id TEXT);
     INSERT INTO code_candidates VALUES ${values.join(",")};
     ${isPostgresDatabase() ? "SELECT p.id FROM pages p JOIN code_candidates c ON c.id=p.id ORDER BY p.id FOR UPDATE OF p;" : ""}
     CREATE TEMP TABLE code_matches AS
-      SELECT c.id, c.code, c.number, c.part, c.event_id, p.title AS old_title, substr(p.title,c.subject_start) AS subject
+      SELECT c.id, c.code, c.number, c.part, c.historical, c.event_id, p.title AS old_title, substr(p.title,c.subject_start) AS subject
       FROM code_candidates c JOIN pages p ON p.id=c.id
-      WHERE p.notebook_id=${book} AND COALESCE(p.locked_at,'')=''
+      WHERE p.notebook_id=${book} AND p.title=c.original_title AND COALESCE(p.locked_at,'')=''
         AND NOT EXISTS (SELECT 1 FROM page_signatures ps WHERE ps.page_id=p.id)
-        AND NOT EXISTS (SELECT 1 FROM page_codes pc WHERE pc.page_id=p.id);
+        AND NOT EXISTS (SELECT 1 FROM ${pageCodeEntries} pc WHERE pc.page_id=p.id);
     CREATE UNIQUE INDEX code_matches_id ON code_matches(id);
     ${guardSql(`(SELECT count(*) FROM code_matches)=${candidates.length} AND EXISTS (
       SELECT 1 FROM notebooks n JOIN page_code_series s ON s.notebook_id=n.id WHERE n.id=${book}
@@ -149,7 +168,9 @@ export function adoptLegacyPageCodes(userId: string, notebookId: string, seriesI
     ${reserveFamiliesSql(series, families)}
     UPDATE page_code_series SET last_number=${keepGreater("last_number", String(highest))} WHERE id=${series};
     INSERT INTO page_codes(page_id, issuing_notebook_id, series_id, number, part, code)
-      SELECT id, ${book}, ${series}, number, part, code FROM code_matches;
+      SELECT id, ${book}, ${series}, number, part, code FROM code_matches WHERE historical=0;
+    INSERT INTO historical_page_codes(id, page_id, issuing_notebook_id, series_id, number, part, code)
+      SELECT id, id, ${book}, ${series}, number, part, code FROM code_matches WHERE historical=1;
     INSERT INTO audit_events(id, entity_type, entity_id, page_id, notebook_id, actor_user_id, action, summary, metadata_json)
       SELECT event_id, 'page', id, id, ${book}, ${actor}, 'page.code.assigned', 'separated the page code from the title',
         CAST(${json}('oldTitle',old_title,'newTitle',subject,'pageCode',code,'seriesId',${series}) AS TEXT) FROM code_matches;
@@ -168,10 +189,10 @@ export class PageCodeEditError extends Error {
 export function editIssuedPageCode(userId: string, pageId: string, expectedCode: string, value: string) {
   const page = sql(pageId);
   const actor = sql(userId);
-  const current = queryOne(`SELECT pc.code, pc.number, pc.series_id, s.prefix, s.suffix, p.notebook_id,
+  const current = queryOne(`SELECT pc.code, pc.number, pc.series_id, pc.historical, s.prefix, s.suffix, p.notebook_id,
       p.updated_at, n.content_revision, s.notebook_id AS series_notebook_id,
       EXISTS (SELECT 1 FROM page_signatures ps WHERE ps.page_id=p.id) AS finalized
-    FROM page_codes pc JOIN pages p ON p.id=pc.page_id JOIN notebooks n ON n.id=p.notebook_id
+    FROM ${pageCodeEntries} pc JOIN pages p ON p.id=pc.page_id JOIN notebooks n ON n.id=p.notebook_id
     JOIN page_code_series s ON s.id=pc.series_id WHERE p.id=${page}`);
   if (!current) throw new PageCodeEditError("This page has no assigned code.", 409);
   if (current.notebook_id !== current.series_notebook_id) throw new PageCodeEditError("This code belongs to the page’s original notebook.", 409);
@@ -195,7 +216,7 @@ export function editIssuedPageCode(userId: string, pageId: string, expectedCode:
   const series = sql(current.series_id);
   const label = sql(next.code);
   const unavailable = `${next.code} is already in use or reserved in this notebook.`;
-  const reserved = queryOne(`SELECT 1 FROM page_codes pc LEFT JOIN pages assigned ON assigned.id=pc.page_id
+  const reserved = queryOne(`SELECT 1 FROM ${pageCodeEntries} pc LEFT JOIN pages assigned ON assigned.id=pc.page_id
     WHERE (pc.page_id IS NULL OR pc.page_id<>${page}) AND (
       ((pc.issuing_notebook_id=${book} OR assigned.notebook_id=${book}) AND lower(pc.code)=lower(${label}))
       OR (pc.series_id=${series} AND pc.number=${next.number} AND pc.part=${next.part})) LIMIT 1`);
@@ -209,7 +230,7 @@ export function editIssuedPageCode(userId: string, pageId: string, expectedCode:
     execSql(`BEGIN IMMEDIATE;
       ${lockCodeNotebookSql(current.notebook_id)}
       ${isPostgresDatabase() ? `SELECT id FROM pages WHERE id=${page} FOR UPDATE;` : ""}
-      ${guardSql(`EXISTS (SELECT 1 FROM pages p JOIN page_codes pc ON pc.page_id=p.id JOIN notebooks n ON n.id=p.notebook_id
+      ${guardSql(`EXISTS (SELECT 1 FROM pages p JOIN ${pageCodeEntries} pc ON pc.page_id=p.id JOIN notebooks n ON n.id=p.notebook_id
         WHERE p.id=${page} AND p.notebook_id=${book} AND pc.series_id=${series} AND pc.code=${sql(expectedCode)}
           AND n.content_revision=${Number(current.content_revision)} AND COALESCE(p.locked_at,'')=''
           AND NOT EXISTS (SELECT 1 FROM page_signatures ps WHERE ps.page_id=p.id)
@@ -217,7 +238,12 @@ export function editIssuedPageCode(userId: string, pageId: string, expectedCode:
             OR EXISTS (SELECT 1 FROM notebook_members WHERE notebook_id=${book} AND user_id=${actor} AND role IN ('owner','editor'))))`)}
       ${reserveFamiliesSql(series, new Map([[next.number, next.part]]))}
       UPDATE page_code_series SET last_number=${keepGreater("last_number", String(next.number))} WHERE id=${series};
-      UPDATE page_codes SET code=${label}, number=${next.number}, part=${next.part} WHERE page_id=${page};
+      ${current.historical === "1" ? `
+        INSERT INTO page_codes(page_id, issuing_notebook_id, series_id, number, part, code)
+          SELECT page_id, issuing_notebook_id, series_id, ${next.number}, ${next.part}, ${label}
+          FROM historical_page_codes WHERE page_id=${page};
+        DELETE FROM historical_page_codes WHERE page_id=${page};`
+        : `UPDATE page_codes SET code=${label}, number=${next.number}, part=${next.part} WHERE page_id=${page};`}
       UPDATE pages SET updated_at=datetime('now') WHERE id=${page};
       UPDATE notebooks SET updated_at=datetime('now'), content_revision=content_revision+1 WHERE id=${book};
       INSERT INTO audit_events(id,entity_type,entity_id,page_id,notebook_id,actor_user_id,action,summary,metadata_json)
@@ -255,7 +281,7 @@ export function pageCodeIssue(notebookId: string, sourceId?: string, selectedSer
     if (!choice) throw new Error("Choose a series in this notebook.");
     return { seriesId: choice.id, defaultOnly: !selectedSeriesId };
   }
-  const source = queryOne(`SELECT p.id, pc.series_id, pc.number FROM pages p LEFT JOIN page_codes pc ON pc.page_id = p.id
+  const source = queryOne(`SELECT p.id, pc.series_id, pc.number FROM pages p LEFT JOIN ${pageCodeEntries} pc ON pc.page_id = p.id
     WHERE p.id = ${sql(sourceId)} AND p.notebook_id = ${sql(notebookId)}`);
   if (!source) throw new Error("Choose a source page in this notebook.");
   if (source.series_id && series.some(s => s.id === source.series_id)) {

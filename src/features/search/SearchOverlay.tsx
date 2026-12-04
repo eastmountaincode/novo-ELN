@@ -3,6 +3,8 @@
 import { Check, Search, SlidersHorizontal, Tag, X } from "lucide-react";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { PageCodeWarning } from "@/features/pages/PageCodeWarning";
+import { legacyTitleParts } from "@/lib/pageCodeConflicts";
+import { splitSearchPageCode } from "@/lib/searchPresentation";
 import type { Notebook, SearchMatchRange } from "@/lib/types";
 import { formatDateTime } from "@/lib/dateTime";
 import { colorWithAlpha, projectColor } from "@/lib/workspaceDisplay";
@@ -314,8 +316,10 @@ function HighlightedSearchText({ text, ranges = [] }: { text: string; ranges?: S
   </>;
 }
 
-function SearchResultButton({ result, onClick }: { result: HydratedSearchResult; onClick: () => void }) {
+function SearchResultButton({ result: hit, onClick }: { result: HydratedSearchResult; onClick: () => void }) {
   const detailsId = useId();
+  const legacy = !hit.pageCode ? legacyTitleParts(hit.notebook, hit.pageId, hit.title) : undefined;
+  const result = legacy ? splitSearchPageCode(hit, legacy.code, legacy.subject) : hit;
   const title = result.title || "Untitled";
   const field = result.snippetField;
   const snippet = result.snippet.trim();
@@ -323,20 +327,17 @@ function SearchResultButton({ result, onClick }: { result: HydratedSearchResult;
   return (
     <li className="relative border border-white/10 bg-slate-950 px-4 py-3 hover:border-white/25 focus-within:outline-2 focus-within:outline-cyan-300">
       <h3 className="text-sm font-semibold text-white">
-        <span className="flex items-start gap-1">
-          {!result.pageCode && <PageCodeWarning notebook={result.notebook} pageId={result.pageId} dark />}
-          <button type="button" onClick={onClick} aria-describedby={detailsId} className="min-w-0 cursor-pointer text-left wrap-anywhere after:absolute after:inset-0">
-            <HighlightedSearchText text={title} ranges={result.highlights?.title} />
-            {result.pageCode && <span className="sr-only"> {result.pageCode}</span>}
-          </button>
-        </span>
-        {result.pageCode && (
-          <span className="mt-0.5 flex items-center gap-1 font-normal leading-5 text-slate-300">
-            <span className="min-w-0 wrap-anywhere"><HighlightedSearchText text={result.pageCode} ranges={result.highlights?.code} /></span>
-            <PageCodeWarning notebook={result.notebook} pageId={result.pageId} dark />
-          </span>
-        )}
+        <button type="button" onClick={onClick} aria-describedby={detailsId} className="min-w-0 cursor-pointer text-left wrap-anywhere after:absolute after:inset-0">
+          <HighlightedSearchText text={title} ranges={result.highlights?.title} />
+          {result.pageCode && <span className="sr-only"> {result.pageCode}</span>}
+        </button>
       </h3>
+      {result.pageCode && (
+        <div className="mt-0.5 flex items-center gap-1 text-sm leading-5 text-slate-300">
+          <span className="min-w-0 wrap-anywhere"><HighlightedSearchText text={result.pageCode} ranges={result.highlights?.code} /></span>
+          <PageCodeWarning notebook={hit.notebook} pageId={result.pageId} dark />
+        </div>
+      )}
       <div id={detailsId} className="mt-1 space-y-2 text-xs text-slate-400">
         <p className="wrap-anywhere">Notebook: <span className="font-medium text-slate-200">{result.notebookName}</span></p>
         {showExcerpt && (

@@ -3,6 +3,7 @@
 import { Hash } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { inspectLegacyCodes } from "@/lib/pageCodeFormat";
+import { pageCodeConflict } from "@/lib/pageCodeConflicts";
 import { PageCodeWarning } from "@/features/pages/PageCodeWarning";
 import type { Notebook } from "@/lib/types";
 
@@ -23,12 +24,20 @@ export function NotebookPageCodes({ notebook, canEdit, onChanged }: { notebook: 
   const existing = series.find(s => s.prefix.toLowerCase() === prefix.toLowerCase() && s.suffix.toLowerCase() === suffix.toLowerCase());
   const { previewRows, highest } = useMemo(() => {
     const { rows, highest } = inspectLegacyCodes(notebook.pages, { prefix, suffix });
-    return { previewRows: rows.filter(row => row.issue || !row.protectedReason), highest };
-  }, [notebook.pages, prefix, suffix]);
+    const legacyRows = rows.filter(row => row.issue || !row.protectedReason).map(row => ({
+      ...row, canSeparate: !row.protectedReason && (!row.issue || row.issue === "Duplicate code" || row.issue === "Code already assigned"),
+    }));
+    const assignedConflicts = existing ? notebook.pages.flatMap(page => {
+      if (!page.pageCode || page.codeSeriesId !== existing.id || !pageCodeConflict(notebook, page.id)) return [];
+      return [{ id: page.id, code: page.pageCode, title: page.title, subject: page.title, issue: "Duplicate code", canSeparate: false }];
+    }) : [];
+    return { previewRows: [...legacyRows, ...assignedConflicts], highest };
+  }, [notebook, existing, prefix, suffix]);
   const review = previewRows.filter(row => row.issue).length;
   const eligible = previewRows.length - review;
+  const toSeparate = previewRows.filter(row => row.canSeparate).length;
   const query = filter.trim().toLowerCase();
-  const visible = previewRows.filter(row => (!reviewOnly || row.issue) && row.title.toLowerCase().includes(query));
+  const visible = previewRows.filter(row => (!reviewOnly || row.issue) && `${row.code} ${row.title}`.toLowerCase().includes(query));
   const nextCode = (existing?.prefix ?? prefix) + (Math.max(existing?.lastNumber ?? 0, highest) + 1) + (existing?.suffix ?? suffix);
 
   async function save(disable: boolean) {
@@ -48,7 +57,7 @@ export function NotebookPageCodes({ notebook, canEdit, onChanged }: { notebook: 
     }
   }
   async function applyToExistingPages() {
-    if (!existing?.isDefault || busy || !eligible) return;
+    if (!existing?.isDefault || busy || !toSeparate) return;
     setBusy(true);
     setError("");
     setApplied(null);
@@ -104,8 +113,8 @@ export function NotebookPageCodes({ notebook, canEdit, onChanged }: { notebook: 
       </form>
       {prefix && <details className="mt-4 border-t border-slate-200 pt-3">
         <summary className="w-fit cursor-pointer select-none text-sm font-medium text-slate-700">Preview existing titles</summary>
-        <p className="my-3 text-sm text-slate-600">{eligible} eligible {eligible === 1 ? "title" : "titles"}, {review} to review.</p>
-        {canEdit && existing?.isDefault && eligible > 0 && <button type="button" className={buttonClass + " mb-3"} disabled={busy} onClick={() => void applyToExistingPages()}>Separate codes from {eligible} {eligible === 1 ? "title" : "titles"}</button>}
+        <p className="my-3 text-sm text-slate-600">{eligible} unambiguous {eligible === 1 ? "title" : "titles"}, {review} to review.</p>
+        {canEdit && existing?.isDefault && toSeparate > 0 && <button type="button" className={buttonClass + " mb-3"} disabled={busy} onClick={() => void applyToExistingPages()}>Separate codes from {toSeparate} {toSeparate === 1 ? "title" : "titles"}</button>}
         {applied !== null && <p role="status" className="mb-3 text-sm text-slate-700">Separated codes on {applied} {applied === 1 ? "page" : "pages"}.</p>}
         {previewRows.length > 0 && <>
           <div className="mb-2 flex flex-wrap items-center gap-3">
@@ -115,7 +124,7 @@ export function NotebookPageCodes({ notebook, canEdit, onChanged }: { notebook: 
           <table className="w-full text-left text-xs"><thead className="text-slate-500"><tr><th scope="col" className="py-1.5 pr-3">Page code</th><th scope="col">Subject</th></tr></thead>
             <tbody>{visible.slice(0, limit).map(row => <tr key={row.id} className="border-t border-slate-100 align-top">
               <td className="py-1.5 pr-3 text-slate-700">{row.code}{existing && (row.issue === "Duplicate code" || row.issue === "Code already assigned") && <PageCodeWarning notebook={notebook} pageId={row.id} className="ml-1" />}</td>
-              <td className="py-1.5 break-words text-slate-700">{row.issue ? <><span className="font-semibold">{row.issue}</span><br />{row.title}</> : row.subject || <span className="italic text-slate-500">No subject</span>}</td>
+              <td className="py-1.5 break-words text-slate-700">{row.issue && <><span className="font-semibold">{row.issue}</span><br /></>}{(row.issue === "Check format" || row.issue === "Check suffix" ? row.title : row.subject) || <span className="italic text-slate-500">No subject</span>}</td>
             </tr>)}</tbody>
           </table>
           {!visible.length && <p className="py-2 text-sm text-slate-500">No matching titles.</p>}

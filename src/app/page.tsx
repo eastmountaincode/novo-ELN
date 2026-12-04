@@ -529,6 +529,7 @@ export default function Home() {
     }
 
     if (selection.view === "notebookSettings" && selection.notebookId) {
+      setPageCodeRevision(revision => revision + 1);
       const linkedNotebook = findNotebookSelection(data, selection.notebookId);
       if (linkedNotebook) {
         applyNotebookSettingsSelection(linkedNotebook, "replace");

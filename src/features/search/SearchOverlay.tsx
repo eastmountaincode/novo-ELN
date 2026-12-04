@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, FileText, Search, SlidersHorizontal, Tag, X } from "lucide-react";
+import { Check, Search, SlidersHorizontal, Tag, X } from "lucide-react";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Notebook, SearchMatchRange } from "@/lib/types";
 import { formatDateTime } from "@/lib/dateTime";
@@ -283,7 +283,7 @@ function SearchResultList({ loading, approxLoading, results, selectResult }: { l
   if (!results.length) return <p className="p-3 text-sm text-slate-400">{approxLoading ? "Looking for approximate matches..." : "No matching pages."}</p>;
   return (
     <>
-      <p role="status" className="mb-2 text-[13px] font-medium text-slate-300">
+      <p role="status" className="mb-2 text-xs text-slate-400">
         {results.length === 1 ? "1 matching page" : `Showing ${results.length} matching pages`}
       </p>
       <ul className="space-y-2">
@@ -313,35 +313,30 @@ function HighlightedSearchText({ text, ranges = [] }: { text: string; ranges?: S
   </>;
 }
 
-const excerptLabels = { body: "Matching text", attachments: "Matching attachment", tags: "Matching tag" };
-
 function SearchResultButton({ result, onClick }: { result: HydratedSearchResult; onClick: () => void }) {
   const detailsId = useId();
   const title = result.title || "Untitled";
   const field = result.snippetField;
-  const excerptLabel = field && field !== "title" && result.snippet && result.snippet.trim() !== title.trim() ? excerptLabels[field] : null;
+  const snippet = result.snippet.trim();
+  const showExcerpt = field && field !== "title" && snippet.length > 0 && snippet !== title.trim();
   return (
-    <li className="relative grid grid-cols-[18px_minmax(0,1fr)] items-start gap-x-3 border border-slate-700 bg-slate-900 px-4 py-3.5 text-slate-100 hover:border-slate-500 hover:bg-slate-800 focus-within:outline-2 focus-within:outline-cyan-300">
-      <FileText size={18} className="mt-[3px] text-slate-300" aria-hidden="true" />
-      <div className="min-w-0">
-        <h3 className="text-[16px] leading-snug font-semibold text-slate-50 sm:text-[17px]">
-          <button type="button" onClick={onClick} aria-describedby={detailsId} className="text-left wrap-anywhere after:absolute after:inset-0">
-            <HighlightedSearchText text={title} ranges={result.highlights?.title} />
-          </button>
-        </h3>
-        <div id={detailsId}>
-          <p className="mt-1 text-[13px] wrap-anywhere text-slate-200"><span className="mr-2 text-[12px] font-medium text-slate-400">Notebook</span>{result.notebookName}</p>
-          {excerptLabel && (
-            <div className="my-3 border-l-2 border-slate-500 pl-3">
-              <p className="text-[12px] font-medium text-slate-300">{excerptLabel}</p>
-              <p className="mt-0.5 text-[14px] leading-relaxed wrap-anywhere text-slate-200">
-                <HighlightedSearchText text={result.snippet} ranges={result.highlights?.snippet} />
-              </p>
-            </div>
-          )}
-          {result.matchType === "fuzzy" && <p className="mt-1 text-[12px] text-slate-300">Approximate match</p>}
-          <p className="mt-2 text-[12px] text-slate-300"><span className="mr-2 font-medium">Updated</span><time dateTime={result.updatedAt.includes("T") ? result.updatedAt : `${result.updatedAt.replace(" ", "T")}Z`}>{formatDateTime(result.updatedAt)}</time></p>
-        </div>
+    <li className="relative border border-white/10 bg-slate-950 px-4 py-3 hover:border-white/25 focus-within:outline-2 focus-within:outline-cyan-300">
+      <h3 className="text-sm font-semibold text-white">
+        <button type="button" onClick={onClick} aria-describedby={detailsId} className="text-left wrap-anywhere after:absolute after:inset-0">
+          <HighlightedSearchText text={title} ranges={result.highlights?.title} />
+        </button>
+      </h3>
+      <div id={detailsId} className="mt-1 space-y-1 text-xs text-slate-400">
+        <p className="wrap-anywhere">Notebook: {result.notebookName}</p>
+        {showExcerpt && (
+          <p className="text-sm leading-5 wrap-anywhere text-slate-300">
+            {field === "attachments" && "Attachment: "}
+            {field === "tags" && "Tag: "}
+            <HighlightedSearchText text={result.snippet} ranges={result.highlights?.snippet} />
+          </p>
+        )}
+        {result.matchType === "fuzzy" && <p>Approximate match</p>}
+        <p>Updated <time dateTime={result.updatedAt.includes("T") ? result.updatedAt : `${result.updatedAt.replace(" ", "T")}Z`}>{formatDateTime(result.updatedAt)}</time></p>
       </div>
     </li>
   );

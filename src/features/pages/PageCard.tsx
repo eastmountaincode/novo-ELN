@@ -56,7 +56,7 @@ export function PageCard({
   const visibleTags = page.tags.slice(0, 3);
   const previewText = useMemo(() => (page.bodyLoaded ? bodyToEditorText(page.body) : page.bodyPreview) || "Empty page", [page.body, page.bodyLoaded, page.bodyPreview]);
   return (
-    <div data-page-card-id={page.id} className="group relative w-full min-w-0 max-w-full overflow-visible">
+    <div data-page-card-id={page.id} className="group relative w-full min-w-0 max-w-full overflow-visible font-normal">
       <button
         onClick={onClick}
         className={`block min-w-0 w-full max-w-full overflow-hidden border p-3 pr-10 text-left ${active ? "" : "border-slate-200 bg-white hover:border-slate-400"}`}
@@ -75,14 +75,14 @@ export function PageCard({
         <p className="mt-2 max-h-10 min-w-0 max-w-full overflow-hidden break-words text-sm leading-5 text-slate-500 [overflow-wrap:anywhere]">{previewText}</p>
         {(page.status || visibleTags.length > 0) ? (
           <div className="mt-3 flex flex-wrap gap-1.5">
-            {page.status ? <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-slate-300 bg-white px-2.5 text-[11px] font-medium text-slate-700"><StatusDot status={page.status} />{getPageStatusLabel(page.status)}</span> : null}
-            {visibleTags.map((tag) => <span key={tag} className="inline-flex h-6 max-w-full items-center truncate border border-slate-200 bg-slate-100 px-2 text-[11px] font-medium text-slate-600">{tag}</span>)}
-            {page.tags.length > visibleTags.length ? <span className="inline-flex h-6 items-center px-1 text-[11px] font-medium text-slate-400">+{page.tags.length - visibleTags.length} more</span> : null}
+            {page.status ? <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-slate-300 bg-white px-2.5 text-[11px] text-slate-700"><StatusDot status={page.status} />{getPageStatusLabel(page.status)}</span> : null}
+            {visibleTags.map((tag) => <span key={tag} className="inline-flex h-6 max-w-full items-center truncate border border-slate-200 bg-slate-100 px-2 text-[11px] text-slate-600">{tag}</span>)}
+            {page.tags.length > visibleTags.length ? <span className="inline-flex h-6 items-center px-1 text-[11px] text-slate-400">+{page.tags.length - visibleTags.length} more</span> : null}
           </div>
         ) : null}
         <div className="mt-3 space-y-1 text-[11px] leading-4 text-slate-500">
           {contextLabel ? (
-            <div className="truncate font-medium text-slate-600">{contextLabel}</div>
+            <div className="truncate text-slate-600">{contextLabel}</div>
           ) : null}
           <div className="flex items-center gap-1.5">
             <CalendarPlus size={12} className="shrink-0 text-slate-400" />

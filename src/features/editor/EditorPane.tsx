@@ -491,10 +491,10 @@ export function EditorPane({
   return (
     <>
       <section className="grid h-full min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden bg-white">
-        <header className="border-b border-slate-200 px-6 py-4">
+        <header className="grid gap-y-4 border-b border-slate-200 px-6 py-4 font-normal">
           <div className="flex min-w-0 items-start gap-3">
             <div className="grid min-w-0 flex-1 gap-y-0.5">
-              <div className="flex min-w-0 items-start gap-1.5">
+              <div className="flex min-w-0 items-start gap-1.5 text-base font-semibold leading-snug">
                 {!page.pageCode && (locked || finalized) && <span className="mt-1.5 flex items-center gap-1.5">{protectionIcons}</span>}
                 <textarea
                   aria-label="Page title"
@@ -515,7 +515,7 @@ export function EditorPane({
                     event.currentTarget.blur();
                   }}
                   onBlur={(event) => effectiveCanEdit && void pageController.savePage({ title: event.target.value })}
-                  className={`min-w-0 flex-1 resize-none overflow-hidden break-words bg-transparent py-1 text-4xl font-semibold leading-tight tracking-normal text-slate-950 outline-none [overflow-wrap:anywhere] ${effectiveCanEdit ? "" : "cursor-default"}`}
+                  className={`min-w-0 flex-1 resize-none overflow-hidden break-words bg-transparent pt-1 text-slate-950 outline-none [overflow-wrap:anywhere] ${effectiveCanEdit ? "" : "cursor-default"}`}
                 />
               </div>
               {page.pageCode && <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-slate-600">
@@ -549,8 +549,8 @@ export function EditorPane({
               <History size={16} />
             </button>
           </div>
-          <PageTagsBar tags={page.tags} canEdit={effectiveCanEdit} setPageTags={pageController.setPageTags} tagSuggestions={tagSuggestions} />
-          <div className="flex items-end justify-between gap-3">
+          <div className="grid min-w-0 gap-y-2 text-sm">
+            <PageTagsBar tags={page.tags} canEdit={effectiveCanEdit} setPageTags={pageController.setPageTags} tagSuggestions={tagSuggestions} />
             <PageStatusRow
               status={page.status}
               canEdit={effectiveCanEdit}
@@ -1058,76 +1058,80 @@ function PageTagsBar({ tags, canEdit, setPageTags, tagSuggestions }: { tags: str
     }
   }
 
+  if (!canEdit && !normalizedTags.length) return null;
+
   return (
-    <div className="mt-2 flex min-h-8 min-w-0 flex-wrap items-center gap-1.5">
-      <Tag size={15} className="mr-1 shrink-0 text-slate-400" />
-      {normalizedTags.map((tag) => (
-        <span key={tag} className="inline-flex h-7 max-w-full min-w-0 items-center gap-1 border border-slate-200 bg-slate-100 px-2 text-sm text-slate-700">
-          <span className="min-w-0 truncate">{tag}</span>
-          {canEdit ? <button type="button" onClick={() => removeTag(tag)} className="-mr-1 grid size-5 shrink-0 place-items-center text-slate-400 hover:text-slate-900" aria-label={`Remove ${tag} tag`}>
-            <X size={13} />
-          </button> : null}
-        </span>
-      ))}
-      {canEdit ? (
-        <div className="relative min-w-44 flex-1">
-          <input
-            value={tagInput}
-            onChange={(event) => {
-              setTagInput(event.target.value);
-              setInputFocused(true);
-              setHighlightedSuggestion(0);
-            }}
-            onFocus={() => {
-              setInputFocused(true);
-              setHighlightedSuggestion(0);
-            }}
-            onKeyDown={handleKeyDown}
-            onBlur={() => {
-              addTagInput();
-              setInputFocused(false);
-            }}
-            className="h-7 w-full border-0 bg-transparent px-1 text-sm text-slate-700 outline-none placeholder:text-slate-400"
-            placeholder="Type to add..."
-            role="combobox"
-            aria-expanded={suggestionsOpen}
-            aria-controls="page-tag-suggestions"
-          />
-          {suggestionsOpen ? (
-            <div id="page-tag-suggestions" role="listbox" className="absolute left-0 top-full z-30 mt-1 max-h-60 w-72 overflow-y-auto border border-slate-200 bg-white py-1 text-sm shadow-lg">
-              {visibleSuggestions.map((tag, index) => (
-                <button
-                  key={tag}
-                  type="button"
-                  role="option"
-                  aria-selected={index === highlightedSuggestion}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onMouseEnter={() => setHighlightedSuggestion(index)}
-                  onClick={() => selectSuggestion(tag)}
-                  className={`flex h-8 w-full cursor-pointer items-center px-3 text-left ${index === highlightedSuggestion ? "bg-slate-100 text-slate-950" : "text-slate-700 hover:bg-slate-50 hover:text-slate-950"}`}
-                >
-                  <span className="min-w-0 truncate">{tag}</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+    <div className="flex min-w-0 items-start gap-2.5">
+      <span className="grid h-8 shrink-0 place-items-center"><Tag size={15} className="text-slate-400" /></span>
+      <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1.5">
+        {normalizedTags.map((tag) => (
+          <span key={tag} className="inline-flex h-8 max-w-full min-w-0 items-center gap-1 border border-slate-200 bg-slate-100 px-2 text-sm text-slate-700">
+            <span className="min-w-0 truncate">{tag}</span>
+            {canEdit ? <button type="button" onClick={() => removeTag(tag)} className="-mr-1 grid size-5 shrink-0 place-items-center text-slate-400 hover:text-slate-900" aria-label={`Remove ${tag} tag`}>
+              <X size={13} />
+            </button> : null}
+          </span>
+        ))}
+        {canEdit ? (
+          <div className="relative min-w-[min(11rem,100%)] flex-1">
+            <input
+              value={tagInput}
+              onChange={(event) => {
+                setTagInput(event.target.value);
+                setInputFocused(true);
+                setHighlightedSuggestion(0);
+              }}
+              onFocus={() => {
+                setInputFocused(true);
+                setHighlightedSuggestion(0);
+              }}
+              onKeyDown={handleKeyDown}
+              onBlur={() => {
+                addTagInput();
+                setInputFocused(false);
+              }}
+              className="h-8 w-full border-0 bg-transparent px-1 text-slate-700 outline-none placeholder:text-slate-400"
+              placeholder="Type to add..."
+              role="combobox"
+              aria-expanded={suggestionsOpen}
+              aria-controls="page-tag-suggestions"
+            />
+            {suggestionsOpen ? (
+              <div id="page-tag-suggestions" role="listbox" className="absolute left-0 top-full z-30 mt-1 max-h-60 w-72 overflow-y-auto border border-slate-200 bg-white py-1 text-sm shadow-lg">
+                {visibleSuggestions.map((tag, index) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    role="option"
+                    aria-selected={index === highlightedSuggestion}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setHighlightedSuggestion(index)}
+                    onClick={() => selectSuggestion(tag)}
+                    className={`flex h-8 w-full cursor-pointer items-center px-3 text-left ${index === highlightedSuggestion ? "bg-slate-100 text-slate-950" : "text-slate-700 hover:bg-slate-50 hover:text-slate-950"}`}
+                  >
+                    <span className="min-w-0 truncate">{tag}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
 
 function PageStatusRow({ status, canEdit, setStatus }: { status: PageStatus; canEdit: boolean; setStatus: (status: PageStatus) => void }) {
   return (
-    <div className="mt-1 flex min-h-8 flex-wrap items-center gap-1.5 text-sm">
-      <Flag size={15} className="mr-1 shrink-0 text-slate-400" />
+    <div className="flex min-h-8 min-w-0 items-center gap-2.5">
+      <Flag size={15} className="shrink-0 text-slate-400" />
       <div className="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-300 bg-white pl-3 pr-1 hover:border-slate-400 focus-within:border-cyan-500">
         <StatusDot status={status} />
         <select
           value={status}
           onChange={(event) => setStatus(event.target.value as PageStatus)}
           disabled={!canEdit}
-          className="h-7 w-36 cursor-pointer border-0 bg-transparent px-0 text-sm font-medium text-slate-700 outline-none disabled:cursor-not-allowed disabled:text-slate-500"
+          className="h-7 w-36 cursor-pointer border-0 bg-transparent px-0 text-slate-700 outline-none disabled:cursor-not-allowed disabled:text-slate-500"
           aria-label="Page status"
         >
           {PAGE_STATUS_OPTIONS.map((option) => <option key={option.label} value={option.value}>{option.label}</option>)}

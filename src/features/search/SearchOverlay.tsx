@@ -283,7 +283,7 @@ function SearchResultList({ loading, approxLoading, results, selectResult }: { l
   if (!results.length) return <p className="p-3 text-sm text-slate-400">{approxLoading ? "Looking for approximate matches..." : "No matching pages."}</p>;
   return (
     <>
-      <p role="status" className="mb-2 text-xs text-slate-400">
+      <p role="status" className="sr-only">
         {results.length === 1 ? "1 matching page" : `Showing ${results.length} matching pages`}
       </p>
       <ul className="space-y-2">
@@ -318,7 +318,7 @@ function SearchResultButton({ result, onClick }: { result: HydratedSearchResult;
   const title = result.title || "Untitled";
   const field = result.snippetField;
   const snippet = result.snippet.trim();
-  const showExcerpt = field && field !== "title" && snippet.length > 0 && snippet !== title.trim();
+  const showExcerpt = field && field !== "title" && !result.highlights?.title.length && snippet.length > 0 && snippet !== title.trim();
   return (
     <li className="relative border border-white/10 bg-slate-950 px-4 py-3 hover:border-white/25 focus-within:outline-2 focus-within:outline-cyan-300">
       <h3 className="text-sm font-semibold text-white">
@@ -326,8 +326,8 @@ function SearchResultButton({ result, onClick }: { result: HydratedSearchResult;
           <HighlightedSearchText text={title} ranges={result.highlights?.title} />
         </button>
       </h3>
-      <div id={detailsId} className="mt-1 space-y-1 text-xs text-slate-400">
-        <p className="wrap-anywhere">Notebook: {result.notebookName}</p>
+      <div id={detailsId} className="mt-1 space-y-2 text-xs text-slate-400">
+        <p className="wrap-anywhere">Notebook: <span className="font-medium text-slate-200">{result.notebookName}</span></p>
         {showExcerpt && (
           <p className="text-sm leading-5 wrap-anywhere text-slate-300">
             {field === "attachments" && "Attachment: "}

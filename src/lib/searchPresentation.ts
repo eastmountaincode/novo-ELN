@@ -1,6 +1,6 @@
 import type { SearchField, SearchMatchRange, SearchResult } from "./types";
 
-const excerptFields: SearchField[] = ["body", "attachments", "tags", "title"];
+const excerptFields: SearchField[] = ["title", "body", "attachments", "tags"];
 
 function fold(value: string) {
   return value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
@@ -77,7 +77,7 @@ export function createSearchPresentation(query: string, tokens: string[], scope:
           snippet,
           snippetField: field,
           highlights: {
-            title: fields.includes("title") && pattern !== tagFilter ? highlightRanges(title, pattern) : [],
+            title: field === "title" ? highlightRanges(title, pattern) : [],
             snippet: field === "title" ? [] : highlightRanges(snippet, pattern),
           },
         };

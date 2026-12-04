@@ -20,11 +20,15 @@ export function NotebookPageCodes({ notebook, canEdit, onChanged }: { notebook: 
   const [reviewOnly, setReviewOnly] = useState(false);
   const [limit, setLimit] = useState(10);
   const existing = series.find(s => s.prefix.toLowerCase() === prefix.toLowerCase() && s.suffix.toLowerCase() === suffix.toLowerCase());
-  const preview = useMemo(() => inspectLegacyCodes(notebook.pages, { prefix, suffix }), [notebook.pages, prefix, suffix]);
-  const review = preview.rows.filter(r => r.issue || r.protectedReason).length;
-  const eligible = preview.rows.length - review;
-  const visible = preview.rows.filter(r => (!reviewOnly || r.issue || r.protectedReason) && r.title.toLowerCase().includes(filter.trim().toLowerCase()));
-  const nextCode = (existing?.prefix ?? prefix) + (Math.max(existing?.lastNumber ?? 0, preview.highest) + 1) + (existing?.suffix ?? suffix);
+  const { previewRows, highest } = useMemo(() => {
+    const { rows, highest } = inspectLegacyCodes(notebook.pages, { prefix, suffix });
+    return { previewRows: rows.filter(row => row.issue || !row.protectedReason), highest };
+  }, [notebook.pages, prefix, suffix]);
+  const review = previewRows.filter(row => row.issue).length;
+  const eligible = previewRows.length - review;
+  const query = filter.trim().toLowerCase();
+  const visible = previewRows.filter(row => (!reviewOnly || row.issue) && row.title.toLowerCase().includes(query));
+  const nextCode = (existing?.prefix ?? prefix) + (Math.max(existing?.lastNumber ?? 0, highest) + 1) + (existing?.suffix ?? suffix);
 
   async function save(disable: boolean) {
     setBusy(true);
@@ -102,7 +106,7 @@ export function NotebookPageCodes({ notebook, canEdit, onChanged }: { notebook: 
         <p className="my-3 text-sm text-slate-600">{eligible} eligible {eligible === 1 ? "title" : "titles"}, {review} to review.</p>
         {canEdit && existing?.isDefault && eligible > 0 && <button type="button" className={buttonClass + " mb-3"} disabled={busy} onClick={() => void applyToExistingPages()}>Separate codes from {eligible} {eligible === 1 ? "title" : "titles"}</button>}
         {applied !== null && <p role="status" className="mb-3 text-sm text-slate-700">Separated codes on {applied} {applied === 1 ? "page" : "pages"}.</p>}
-        {preview.rows.length > 0 && <>
+        {previewRows.length > 0 && <>
           <div className="mb-2 flex flex-wrap items-center gap-3">
             <input className={fieldClass + " max-w-64"} type="search" aria-label="Find an existing title" placeholder="Find an existing title" value={filter} onChange={e => { setFilter(e.target.value); setLimit(10); }} />
             <label className="inline-flex items-center gap-1.5 text-sm text-slate-600"><input type="checkbox" checked={reviewOnly} onChange={e => { setReviewOnly(e.target.checked); setLimit(10); }} />Review only</label>
@@ -110,7 +114,7 @@ export function NotebookPageCodes({ notebook, canEdit, onChanged }: { notebook: 
           <table className="w-full text-left text-xs"><thead className="text-slate-500"><tr><th scope="col" className="py-1.5 pr-3">Page code</th><th scope="col">Subject</th></tr></thead>
             <tbody>{visible.slice(0, limit).map(row => <tr key={row.id} className="border-t border-slate-100 align-top">
               <td className="py-1.5 pr-3 text-slate-700">{row.code}</td>
-              <td className="py-1.5 break-words text-slate-700">{row.issue || row.protectedReason ? <><span className="font-semibold">{row.issue || row.protectedReason}</span><br />{row.title}</> : row.subject || <span className="italic text-slate-500">No subject</span>}</td>
+              <td className="py-1.5 break-words text-slate-700">{row.issue ? <><span className="font-semibold">{row.issue}</span><br />{row.title}</> : row.subject || <span className="italic text-slate-500">No subject</span>}</td>
             </tr>)}</tbody>
           </table>
           {!visible.length && <p className="py-2 text-sm text-slate-500">No matching titles.</p>}

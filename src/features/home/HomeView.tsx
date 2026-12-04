@@ -41,6 +41,7 @@ export function HomeView({ recentPages, members, selectPage }: HomeViewProps) {
                 <PageCard
                   key={page.id}
                   page={page}
+                  notebook={notebook}
                   accentColor={notebook.color}
                   contextLabel={notebook.name}
                   tinted

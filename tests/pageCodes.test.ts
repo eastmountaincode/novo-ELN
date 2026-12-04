@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { inspectLegacyCodes, parsePageCodeEdit } from "../src/lib/pageCodeFormat";
+import { pageCodeConflict } from "../src/lib/pageCodeConflicts";
 
 let dir: string;
 beforeEach(async () => {
@@ -28,6 +29,25 @@ beforeEach(async () => {
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllEnvs(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 const format = { prefix: "Run-", suffix: "" };
+
+it("flags both historical claimants until their assigned codes differ, even if the old titles stay intact", async () => {
+  const store = await import("../src/lib/store");
+  store.setPageLocked("owner", "duplicate1", true);
+  store.updateNotebookPageCodes("owner", "book", format);
+  const book = store.getWorkspace("viewer").notebooks.find(n => n.id === "book")!;
+  const first = pageCodeConflict(book, "duplicate1");
+  expect(first?.pages.map(page => page.id).sort()).toEqual(["duplicate1", "duplicate2"]);
+  expect(pageCodeConflict(book, "duplicate2")?.pages).toBe(first?.pages);
+  expect(pageCodeConflict(book, "base")).toBeUndefined();
+  expect(pageCodeConflict(book, "b")).toBeUndefined();
+  expect(pageCodeConflict(book, "compound")).toBeUndefined();
+
+  const assigned = { ...book, pages: book.pages.map(page => page.id === "duplicate1" ? { ...page, pageCode: "Run-20" } : page) };
+  expect(pageCodeConflict(assigned, "duplicate2")?.pages).toHaveLength(2);
+  const resolved = { ...assigned, pages: assigned.pages.map(page => page.id === "duplicate2" ? { ...page, pageCode: "Run-24" } : page) };
+  expect(pageCodeConflict(resolved, "duplicate1")).toBeUndefined();
+  expect(pageCodeConflict(resolved, "duplicate2")).toBeUndefined();
+});
 
 it("accepts the full code, number and part, or just a part within the notebook's format", () => {
   const series = { prefix: "Trial.", suffix: "-raw" };

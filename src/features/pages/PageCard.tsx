@@ -3,9 +3,10 @@
 import { CalendarClock, CalendarPlus, Copy, FileSignature, Loader2, Lock, MoreHorizontal, MoveRight, Paperclip, Trash2 } from "lucide-react";
 import { useMemo } from "react";
 import { getPageStatusLabel, StatusDot } from "@/features/pages/PageStatus";
+import { PageCodeWarning } from "@/features/pages/PageCodeWarning";
 import { formatDateTime } from "@/lib/dateTime";
 import { bodyToEditorText } from "@/lib/editor";
-import type { PageEntry } from "@/lib/types";
+import type { Notebook, PageEntry } from "@/lib/types";
 import { colorWithAlpha, normalizeColor } from "@/lib/workspaceDisplay";
 
 const PAGE_CARD_TINT_ALPHA = 0.035;
@@ -13,6 +14,7 @@ const PAGE_CARD_ACTIVE_ALPHA = 0.075;
 
 type PageCardProps = {
   page: PageEntry;
+  notebook?: Notebook;
   active?: boolean;
   contextLabel?: string;
   accentColor?: string;
@@ -30,6 +32,7 @@ type PageCardProps = {
 
 export function PageCard({
   page,
+  notebook,
   active = false,
   contextLabel,
   accentColor = "#0891b2",
@@ -57,18 +60,21 @@ export function PageCard({
   const previewText = useMemo(() => (page.bodyLoaded ? bodyToEditorText(page.body) : page.bodyPreview) || "Empty page", [page.body, page.bodyLoaded, page.bodyPreview]);
   return (
     <div data-page-card-id={page.id} className="group relative w-full min-w-0 max-w-full overflow-visible font-normal">
-      <button
-        onClick={onClick}
-        className={`block min-w-0 w-full max-w-full overflow-hidden border p-3 pr-10 text-left ${active ? "" : "border-slate-200 bg-white hover:border-slate-400"}`}
+      <div
+        className={`relative block min-w-0 w-full max-w-full overflow-hidden border p-3 pr-10 text-left ${active ? "" : "border-slate-200 bg-white hover:border-slate-400"}`}
         style={cardStyle}
       >
-        <h3 className="min-w-0 max-w-full break-words text-sm font-semibold leading-5 text-slate-900 [overflow-wrap:anywhere]">
-          {!page.pageCode && protectionIcons}
-          {page.title || "Untitled"}
+        <h3 className="flex min-w-0 max-w-full items-start gap-1 break-words text-sm font-semibold leading-5 text-slate-900 [overflow-wrap:anywhere]">
+          {!page.pageCode && <PageCodeWarning notebook={notebook} pageId={page.id} />}
+          <button type="button" onClick={onClick} className="min-w-0 cursor-pointer text-left after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-cyan-700">
+            {!page.pageCode && protectionIcons}
+            {page.title || "Untitled"}
+          </button>
         </h3>
         {page.pageCode && (
           <span className="mt-0.5 flex items-center gap-1.5 text-sm leading-5 text-slate-600">
             <span className="min-w-0 wrap-anywhere">{page.pageCode}</span>
+            <PageCodeWarning notebook={notebook} pageId={page.id} />
             {protectionIcons}
           </span>
         )}
@@ -97,7 +103,7 @@ export function PageCard({
             <span>{fileLabel}</span>
           </div>
         </div>
-      </button>
+      </div>
       {setMenuOpen && (onDuplicate || onMove || onDelete) ? (
         <div data-transient-menu className="absolute right-2 top-2">
           <button

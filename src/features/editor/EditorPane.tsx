@@ -28,6 +28,7 @@ import { PageAttachmentsPanel } from "@/features/editor/attachments/PageAttachme
 import { usePageAttachments } from "@/features/editor/attachments/usePageAttachments";
 import { usePageEditorController } from "@/features/editor/page/usePageEditorController";
 import { PAGE_STATUS_OPTIONS, StatusDot } from "@/features/pages/PageStatus";
+import { PageCodeWarning } from "@/features/pages/PageCodeWarning";
 import type { PageUpdater } from "@/features/pages/workspacePageState";
 import { attachmentIdsFromBody } from "@/lib/editor";
 import { formatBytes } from "@/lib/formatBytes";
@@ -496,6 +497,7 @@ export function EditorPane({
             <div className="grid min-w-0 flex-1 gap-y-0.5">
               <div className="flex min-w-0 items-start gap-1.5 text-base font-semibold leading-snug">
                 {!page.pageCode && (locked || finalized) && <span className="mt-1.5 flex items-center gap-1.5">{protectionIcons}</span>}
+                {!page.pageCode && <PageCodeWarning notebook={selectedNotebook} pageId={page.id} className="mt-1" />}
                 <textarea
                   aria-label="Page title"
                   placeholder={page.pageCode ? "Untitled" : undefined}
@@ -522,6 +524,7 @@ export function EditorPane({
                 {effectiveCanEdit && !locked && !finalized && codeSeries && page.codeNumber
                   ? <PageCodeField code={page.pageCode} format={codeSeries} number={page.codeNumber} onSave={savePageCode} />
                   : <span className="min-w-0 wrap-anywhere">{page.pageCode}</span>}
+                <PageCodeWarning notebook={selectedNotebook} pageId={page.id} />
                 {protectionIcons}
                 {sourcePage && <span className="text-xs text-slate-500">Follow-up to <a className="underline underline-offset-2 hover:text-slate-800" href={`/?page=${encodeURIComponent(sourcePage.id)}`}>{sourcePage.pageCode || sourcePage.title || "Untitled"}</a></span>}
               </div>}

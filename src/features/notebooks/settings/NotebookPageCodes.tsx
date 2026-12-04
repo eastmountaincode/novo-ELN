@@ -3,6 +3,7 @@
 import { Hash } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { inspectLegacyCodes } from "@/lib/pageCodeFormat";
+import { PageCodeWarning } from "@/features/pages/PageCodeWarning";
 import type { Notebook } from "@/lib/types";
 
 const fieldClass = "h-9 w-full border border-slate-300 bg-white px-2 text-sm text-slate-900 disabled:bg-slate-50";
@@ -113,7 +114,7 @@ export function NotebookPageCodes({ notebook, canEdit, onChanged }: { notebook: 
           </div>
           <table className="w-full text-left text-xs"><thead className="text-slate-500"><tr><th scope="col" className="py-1.5 pr-3">Page code</th><th scope="col">Subject</th></tr></thead>
             <tbody>{visible.slice(0, limit).map(row => <tr key={row.id} className="border-t border-slate-100 align-top">
-              <td className="py-1.5 pr-3 text-slate-700">{row.code}</td>
+              <td className="py-1.5 pr-3 text-slate-700">{row.code}{existing && (row.issue === "Duplicate code" || row.issue === "Code already assigned") && <PageCodeWarning notebook={notebook} pageId={row.id} className="ml-1" />}</td>
               <td className="py-1.5 break-words text-slate-700">{row.issue ? <><span className="font-semibold">{row.issue}</span><br />{row.title}</> : row.subject || <span className="italic text-slate-500">No subject</span>}</td>
             </tr>)}</tbody>
           </table>

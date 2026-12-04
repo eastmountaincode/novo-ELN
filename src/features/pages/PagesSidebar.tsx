@@ -541,6 +541,7 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
             <PageCard
               key={page.id}
               page={page}
+              notebook={selectedNotebook}
               active={selectedPage?.id === page.id}
               accentColor={color}
               menuOpen={pageMenuId === page.id}

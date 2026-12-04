@@ -1,8 +1,8 @@
 "use client";
 
 import { Check, Search, SlidersHorizontal, Tag, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { Notebook } from "@/lib/types";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { Notebook, SearchMatchRange } from "@/lib/types";
 import { formatDateTime } from "@/lib/dateTime";
 import { colorWithAlpha, projectColor } from "@/lib/workspaceDisplay";
 import {
@@ -278,45 +278,66 @@ export function SearchOverlay({ query, setQuery, advancedFilters, setAdvancedFil
 }
 
 
-function SearchResultList({ loading, approxLoading, results, selectedPageId, selectResult, compact = false }: { loading: boolean; approxLoading?: boolean; results: HydratedSearchResult[]; selectedPageId?: string; selectResult: (result: HydratedSearchResult) => void; compact?: boolean }) {
+function SearchResultList({ loading, approxLoading, results, selectResult }: { loading: boolean; approxLoading?: boolean; results: HydratedSearchResult[]; selectResult: (result: HydratedSearchResult) => void }) {
   if (loading) return <p className="p-3 text-sm text-slate-400">Searching...</p>;
   if (!results.length) return <p className="p-3 text-sm text-slate-400">{approxLoading ? "Looking for approximate matches..." : "No matching pages."}</p>;
   return (
     <>
-      <div className={compact ? "space-y-2" : "divide-y divide-white/10 border border-white/10"}>
+      <p role="status" className="sr-only">
+        {results.length === 1 ? "1 matching page" : `Showing ${results.length} matching pages`}
+      </p>
+      <ul className="space-y-2">
         {results.map((result) => (
           <SearchResultButton
             key={result.pageId}
             result={result}
-            active={selectedPageId === result.pageId}
-            compact={compact}
             onClick={() => selectResult(result)}
           />
         ))}
-      </div>
+      </ul>
       {approxLoading ? <p className="p-3 text-sm text-slate-400">Looking for approximate matches...</p> : null}
     </>
   );
 }
 
-function SearchResultButton({ result, active, compact, onClick }: { result: HydratedSearchResult; active: boolean; compact: boolean; onClick: () => void }) {
-  const label = result.matchType === "title" ? "Title" : result.matchType === "attachment" ? "Attachment" : result.matchType === "fuzzy" ? "Approximate" : "Text";
-  const color = projectColor(result.notebook ?? result.project);
+function HighlightedSearchText({ text, ranges = [] }: { text: string; ranges?: SearchMatchRange[] }) {
+  if (!ranges.length) return text;
+  return <>
+    {ranges.map(([start, end], index) => (
+      <Fragment key={start}>
+        {text.slice(index ? ranges[index - 1][1] : 0, start)}
+        <mark className="rounded-[2px] bg-cyan-900 px-[0.07em] text-cyan-100 underline decoration-cyan-400/70 underline-offset-2">{text.slice(start, end)}</mark>
+      </Fragment>
+    ))}
+    {text.slice(ranges[ranges.length - 1][1])}
+  </>;
+}
+
+function SearchResultButton({ result, onClick }: { result: HydratedSearchResult; onClick: () => void }) {
+  const detailsId = useId();
+  const title = result.title || "Untitled";
+  const field = result.snippetField;
+  const snippet = result.snippet.trim();
+  const showExcerpt = field && field !== "title" && !result.highlights?.title.length && snippet.length > 0 && snippet !== title.trim();
   return (
-    <button
-      onClick={onClick}
-      className={`block w-full text-left ${compact ? `border p-3 ${active ? "" : "border-slate-200 bg-white hover:border-slate-400"}` : "bg-slate-950 px-4 py-3 hover:bg-white/5"}`}
-      style={compact && active ? { borderColor: color, backgroundColor: colorWithAlpha(color, 0.1) } : undefined}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className={`truncate text-sm font-semibold ${compact ? "text-slate-950" : "text-white"}`}>{result.title || "Untitled"}</h3>
-          <p className={`mt-1 truncate text-xs ${compact ? "text-slate-500" : "text-slate-500"}`}>{result.projectName} / {result.notebookName}</p>
-        </div>
-        <span className={`shrink-0 px-2 py-1 text-[11px] font-medium ${compact ? "bg-slate-100 text-slate-600" : "bg-white/10 text-slate-300"}`}>{label}</span>
+    <li className="relative border border-white/10 bg-slate-950 px-4 py-3 hover:border-white/25 focus-within:outline-2 focus-within:outline-cyan-300">
+      <h3 className="text-sm font-semibold text-white">
+        <button type="button" onClick={onClick} aria-describedby={detailsId} className="text-left wrap-anywhere after:absolute after:inset-0">
+          <HighlightedSearchText text={title} ranges={result.highlights?.title} />
+        </button>
+      </h3>
+      <div id={detailsId} className="mt-1 space-y-2 text-xs text-slate-400">
+        <p className="wrap-anywhere">Notebook: <span className="font-medium text-slate-200">{result.notebookName}</span></p>
+        {showExcerpt && (
+          <p className="text-sm leading-5 wrap-anywhere text-slate-300">
+            {field === "attachments" && "Attachment: "}
+            {field === "tags" && "Tag: "}
+            <HighlightedSearchText text={result.snippet} ranges={result.highlights?.snippet} />
+          </p>
+        )}
+        {result.matchType === "fuzzy" && <p>Approximate match</p>}
+        <p>Updated <time dateTime={result.updatedAt.includes("T") ? result.updatedAt : `${result.updatedAt.replace(" ", "T")}Z`}>{formatDateTime(result.updatedAt)}</time></p>
       </div>
-      {result.snippet ? <p className={`mt-2 max-h-10 overflow-hidden text-sm leading-5 ${compact ? "text-slate-600" : "text-slate-400"}`}>{result.snippet}</p> : null}
-      <p className="mt-2 text-xs text-slate-500">Updated {formatDateTime(result.updatedAt)}</p>
-    </button>
+    </li>
   );
 }

@@ -1,4 +1,4 @@
-import { ChevronDown, Database, Fingerprint, History, KeyRound, Notebook as NotebookIcon, Settings, Shield, Tag, UserCircle, Users, Workflow } from "lucide-react";
+import { ChevronDown, Database, Fingerprint, HardDrive, History, KeyRound, Notebook as NotebookIcon, Settings, Shield, Tag, UserCircle, Users, Workflow } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { AppUser, Notebook } from "@/lib/types";
@@ -9,12 +9,13 @@ import { PasswordPanel } from "@/features/account/PasswordPanel";
 import { SigningKeysPanel } from "@/features/account/SigningKeysPanel";
 import { AdminActivityPanel } from "@/features/account/admin/AdminActivityPanel";
 import { AppSettingsPanel } from "@/features/account/admin/AppSettingsPanel";
+import { BackupsAdminPanel } from "@/features/account/admin/BackupsAdminPanel";
 import { DataAdminPanel } from "@/features/account/admin/DataAdminPanel";
 import { SchemaAdminPanel } from "@/features/account/admin/SchemaAdminPanel";
 import { TagsAdminPanel } from "@/features/account/admin/TagsAdminPanel";
 import { UsersAdminPanel } from "@/features/account/admin/UsersAdminPanel";
 
-type AccountTab = "profile" | "notebooks" | "security" | "app" | "users" | "activity" | "data" | "schema" | "tags";
+type AccountTab = "profile" | "notebooks" | "security" | "app" | "users" | "activity" | "data" | "backups" | "schema" | "tags";
 
 function SecurityDetailsCard({
   children,
@@ -62,6 +63,7 @@ export function AccountView({ user, notebooks, onChanged }: { user: AppUser; not
     ...(user.role === "admin" ? [{ id: "users" as AccountTab, label: "Users", icon: Users, adminOnly: true }] : []),
     ...(user.role === "admin" ? [{ id: "activity" as AccountTab, label: "Activity", icon: History, adminOnly: true }] : []),
     ...(user.role === "admin" ? [{ id: "data" as AccountTab, label: "Data", icon: Database, adminOnly: true }] : []),
+    ...(user.role === "admin" ? [{ id: "backups" as AccountTab, label: "Backups", icon: HardDrive, adminOnly: true }] : []),
     ...(user.role === "admin" ? [{ id: "schema" as AccountTab, label: "Schema", icon: Workflow, adminOnly: true }] : []),
     ...(user.role === "admin" ? [{ id: "tags" as AccountTab, label: "Tags", icon: Tag, adminOnly: true }] : []),
     ...(user.role === "admin" ? [{ id: "app" as AccountTab, label: "App Settings", icon: Settings, adminOnly: true }] : []),
@@ -121,6 +123,7 @@ export function AccountView({ user, notebooks, onChanged }: { user: AppUser; not
         {activeTab === "users" && user.role === "admin" ? <UsersAdminPanel currentUserId={user.id} /> : null}
         {activeTab === "activity" && user.role === "admin" ? <AdminActivityPanel /> : null}
         {activeTab === "data" && user.role === "admin" ? <DataAdminPanel /> : null}
+        {activeTab === "backups" && user.role === "admin" ? <BackupsAdminPanel /> : null}
         {activeTab === "schema" && user.role === "admin" ? <SchemaAdminPanel /> : null}
         {activeTab === "tags" && user.role === "admin" ? <TagsAdminPanel onChanged={onChanged} /> : null}
       </div>

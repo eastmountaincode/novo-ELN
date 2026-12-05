@@ -3,7 +3,6 @@
 import { CalendarClock, CalendarPlus, Copy, FileSignature, Loader2, Lock, MoreHorizontal, MoveRight, Paperclip, Trash2 } from "lucide-react";
 import { useMemo } from "react";
 import { getPageStatusLabel, StatusDot } from "@/features/pages/PageStatus";
-import { PageCodeWarning } from "@/features/pages/PageCodeWarning";
 import { formatDateTime } from "@/lib/dateTime";
 import { legacyTitleParts } from "@/lib/pageCodeConflicts";
 import { bodyToEditorText } from "@/lib/editor";
@@ -77,7 +76,6 @@ export function PageCard({
         {code && (
           <span className="mt-0.5 flex items-center gap-1.5 text-sm leading-5 text-slate-600">
             <span className="min-w-0 wrap-anywhere">{code}</span>
-            <PageCodeWarning notebook={notebook} pageId={page.id} />
             {protectionIcons}
           </span>
         )}

@@ -123,8 +123,15 @@ export function NotebookPageCodes({ notebook, canEdit, onChanged }: { notebook: 
           </div>
           <table className="w-full text-left text-xs"><thead className="text-slate-500"><tr><th scope="col" className="py-1.5 pr-3">Page code</th><th scope="col">Subject</th></tr></thead>
             <tbody>{visible.slice(0, limit).map(row => <tr key={row.id} className="border-t border-slate-100 align-top">
-              <td className="py-1.5 pr-3 text-slate-700">{row.code}{existing && (row.issue === "Duplicate code" || row.issue === "Code already assigned") && <PageCodeWarning notebook={notebook} pageId={row.id} className="ml-1" />}</td>
-              <td className="py-1.5 break-words text-slate-700">{row.issue && <><span className="font-semibold">{row.issue}</span><br /></>}{(row.issue === "Check format" || row.issue === "Check suffix" ? row.title : row.subject) || <span className="italic text-slate-500">No subject</span>}</td>
+              <td className="py-1.5 pr-3 text-slate-700">{row.code}</td>
+              <td className="py-1.5 break-words text-slate-700">
+                {row.issue && <span className="block font-semibold">
+                  {existing && (row.issue === "Duplicate code" || row.issue === "Code already assigned")
+                    ? <PageCodeWarning notebook={notebook} pageId={row.id} linkText={row.issue} />
+                    : row.issue}
+                </span>}
+                {(row.issue === "Check format" || row.issue === "Check suffix" ? row.title : row.subject) || <span className="italic text-slate-500">No subject</span>}
+              </td>
             </tr>)}</tbody>
           </table>
           {!visible.length && <p className="py-2 text-sm text-slate-500">No matching titles.</p>}

@@ -2,7 +2,6 @@
 
 import { Check, Search, SlidersHorizontal, Tag, X } from "lucide-react";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
-import { PageCodeWarning } from "@/features/pages/PageCodeWarning";
 import { legacyTitleParts } from "@/lib/pageCodeConflicts";
 import { splitSearchPageCode } from "@/lib/searchPresentation";
 import type { Notebook, SearchMatchRange } from "@/lib/types";
@@ -333,10 +332,9 @@ function SearchResultButton({ result: hit, onClick }: { result: HydratedSearchRe
         </button>
       </h3>
       {result.pageCode && (
-        <div className="mt-0.5 flex items-center gap-1 text-sm leading-5 text-slate-300">
-          <span className="min-w-0 wrap-anywhere"><HighlightedSearchText text={result.pageCode} ranges={result.highlights?.code} /></span>
-          <PageCodeWarning notebook={hit.notebook} pageId={result.pageId} dark />
-        </div>
+        <p className="mt-0.5 wrap-anywhere text-sm leading-5 text-slate-300">
+          <HighlightedSearchText text={result.pageCode} ranges={result.highlights?.code} />
+        </p>
       )}
       <div id={detailsId} className="mt-1 space-y-2 text-xs text-slate-400">
         <p className="wrap-anywhere">Notebook: <span className="font-medium text-slate-200">{result.notebookName}</span></p>

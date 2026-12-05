@@ -7,23 +7,26 @@ import { formatDateTime } from "@/lib/dateTime";
 import { pageCodeConflict, type PageCodeConflict } from "@/lib/pageCodeConflicts";
 import type { Notebook } from "@/lib/types";
 
-type Props = { notebook?: Notebook; pageId: string; dark?: boolean; className?: string };
+type Props = { notebook?: Notebook; pageId: string; linkText?: string };
 
-export function PageCodeWarning({ notebook, pageId, dark = false, className = "" }: Props) {
+export function PageCodeWarning({ notebook, pageId, linkText }: Props) {
   const conflict = pageCodeConflict(notebook, pageId);
-  return notebook && conflict
-    ? <WarningButton conflict={conflict} notebookName={notebook.name} dark={dark} className={className} />
-    : null;
+  if (!notebook || !conflict) return linkText ?? null;
+  return <WarningButton key={pageId} conflict={conflict} notebookName={notebook.name} linkText={linkText} />;
 }
 
-function WarningButton({ conflict, notebookName, dark, className }: { conflict: PageCodeConflict; notebookName: string; dark: boolean; className: string }) {
+function WarningButton({ conflict, notebookName, linkText }: { conflict: PageCodeConflict; notebookName: string; linkText?: string }) {
   const [open, setOpen] = useState(false);
-  const label = `Duplicate page code ${conflict.code}. Compare ${conflict.pages.length} pages`;
+  const label = linkText
+    ? `${linkText}. Compare ${conflict.pages.length} pages with code ${conflict.code}`
+    : `Duplicate page code ${conflict.code}. Compare ${conflict.pages.length} pages`;
   return <>
     <button type="button" aria-label={label} title={label} aria-haspopup="dialog"
-      className={`relative z-1 inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm align-[-0.2em] before:absolute before:-inset-0.5 focus-visible:outline-2 focus-visible:outline-current ${dark ? "text-amber-300 hover:bg-white/10" : "text-amber-700 hover:bg-amber-50"} ${className}`}
+      className={`cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-current ${linkText
+        ? "text-left underline decoration-slate-400 underline-offset-2 hover:decoration-current"
+        : "relative inline-flex size-5 shrink-0 items-center justify-center text-amber-700 before:absolute before:-inset-0.5 hover:bg-amber-50"}`}
       onClick={() => setOpen(true)}>
-      <TriangleAlert size={15} aria-hidden="true" />
+      {linkText ?? <TriangleAlert size={15} aria-hidden="true" className="-translate-y-px" />}
     </button>
     {open && createPortal(<ConflictDialog conflict={conflict} notebookName={notebookName} onClose={() => setOpen(false)} />, document.body)}
   </>;

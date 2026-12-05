@@ -13,10 +13,10 @@ export function PageCodeWarning({ notebook, pageId, linkText }: Props) {
   const conflict = pageCodeConflict(notebook, pageId);
   if (!notebook || !conflict) return linkText ?? null;
   if (linkText) return <ComparisonButton key={pageId} conflict={conflict} notebookName={notebook.name} linkText={linkText} />;
-  return <ConflictHint key={pageId} conflict={conflict} pageId={pageId} notebookName={notebook.name} />;
+  return <ConflictHint key={pageId} conflict={conflict} />;
 }
 
-function ConflictHint({ conflict, pageId, notebookName }: { conflict: PageCodeConflict; pageId: string; notebookName: string }) {
+function ConflictHint({ conflict }: { conflict: PageCodeConflict }) {
   const anchor = useRef<HTMLSpanElement>(null);
   const tooltip = useRef<HTMLSpanElement>(null);
   const id = useId();
@@ -55,11 +55,10 @@ function ConflictHint({ conflict, pageId, notebookName }: { conflict: PageCodeCo
     };
   }, [open]);
 
-  const other = conflict.pages.length === 2 ? conflict.pages.find(page => page.id !== pageId) : undefined;
   const sameCode = conflict.pages.every(page => page.code.toLowerCase() === conflict.code.toLowerCase());
-  const message = other
-    ? `${sameCode ? "This code is also used" : `This code conflicts with ${other.code}`} on “${other.subject || "Untitled"}”.`
-    : `${conflict.pages.length} pages in ${notebookName} ${sameCode ? "share this code" : "have conflicting codes"}.`;
+  const message = sameCode
+    ? "More than one page in this notebook uses this code."
+    : "This page code conflicts with another code in this notebook.";
 
   return <span className="relative inline-flex size-5 shrink-0 items-center justify-center"
     onPointerEnter={event => { if (event.pointerType !== "touch") setHovered(true); }}
@@ -67,7 +66,7 @@ function ConflictHint({ conflict, pageId, notebookName }: { conflict: PageCodeCo
     <span ref={anchor} role="img" tabIndex={0} aria-label={`Duplicate page code ${conflict.code}`} aria-describedby={id}
       onFocus={event => setFocused(event.currentTarget.matches(":focus-visible"))} onBlur={() => setFocused(false)}
       className="inline-flex size-full cursor-help items-center justify-center rounded-sm text-amber-700 focus-visible:outline-2 focus-visible:outline-current">
-      <TriangleAlert size={15} aria-hidden="true" className="-translate-y-px" />
+      <TriangleAlert size={15} aria-hidden="true" className="-translate-y-[0.5px]" />
     </span>
     <span ref={tooltip} id={id} role="tooltip" popover="manual" hidden={!open}
       className="fixed inset-auto z-50 m-0 w-max max-w-[min(20rem,calc(100vw_-_1rem))] overflow-visible border-0 bg-transparent px-0 py-1 text-left text-xs font-normal">

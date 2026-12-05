@@ -100,7 +100,7 @@ it("keeps codes unique, including retired codes and unconverted titles, and hono
   for (const code of ["Run-23B", "23A", "20", "25", "25A"]) expect(() => edit(code)).toThrow(/already in use/);
   store.deletePage("editor", otherId);
   expect(() => edit("25")).toThrow(/reserved/);
-  expect(() => edit("No match")).toThrow(/Use a code like/);
+  expect(() => edit("No match")).toThrow(/Use a page code like/);
   expect(() => store.updatePageCode("viewer", id, "Run-24", "B")).toThrow(/Forbidden/);
   store.setPageLocked("owner", id, true);
   expect(() => edit("B")).toThrow(/locked/);
@@ -119,7 +119,7 @@ it("previews historical families without changing titles, dates or locks, and fl
   expect(book.codeSeries?.[0].lastNumber).toBe(23);
   const { rows } = inspectLegacyCodes(book.pages, format);
   expect(rows.find(r => r.id === "compound")?.issue).toBe("Check suffix");
-  expect(rows.find(r => r.id === "duplicate1")?.issue).toBe("Duplicate code");
+  expect(rows.find(r => r.id === "duplicate1")?.issue).toBe("Duplicate page code");
   expect(rows.find(r => r.id === "base")?.subject).toBe("Baseline");
   expect(rows.filter(row => !row.issue).map(row => row.id).sort()).toEqual(["b", "base"]);
   expect(() => store.createPage("editor", "book", "duplicate1")).toThrow(/unambiguous/);

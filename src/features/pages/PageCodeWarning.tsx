@@ -57,8 +57,8 @@ function ConflictHint({ conflict }: { conflict: PageCodeConflict }) {
 
   const sameCode = conflict.pages.every(page => page.code.toLowerCase() === conflict.code.toLowerCase());
   const message = sameCode
-    ? "More than one page in this notebook uses this code."
-    : "This page code conflicts with another code in this notebook.";
+    ? "More than one page in this notebook uses this page code."
+    : "Another page in this notebook has a conflicting page code.";
 
   return <span className="relative inline-flex size-5 shrink-0 items-center justify-center"
     onPointerEnter={event => { if (event.pointerType !== "touch") setHovered(true); }}
@@ -77,7 +77,7 @@ function ConflictHint({ conflict }: { conflict: PageCodeConflict }) {
 
 function ComparisonButton({ conflict, notebookName, linkText }: { conflict: PageCodeConflict; notebookName: string; linkText: string }) {
   const [open, setOpen] = useState(false);
-  const label = `${linkText}. Compare ${conflict.pages.length} pages with code ${conflict.code}`;
+  const label = `${linkText}. Compare ${conflict.pages.length} pages with page code ${conflict.code}`;
   return <>
     <button type="button" aria-label={label} title={label} aria-haspopup="dialog"
       className="cursor-pointer rounded-sm text-left underline decoration-slate-400 underline-offset-2 hover:decoration-current focus-visible:outline-2 focus-visible:outline-current"
@@ -105,7 +105,7 @@ function ConflictDialog({ conflict, notebookName, onClose }: { conflict: PageCod
         <header className="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-3">
           <div className="min-w-0">
             <h2 id={heading} className="wrap-anywhere text-base font-semibold">{conflict.code}</h2>
-            <p id={heading + "-summary"} className="mt-1 text-sm text-slate-600">{conflict.pages.length} pages {differentLabels ? "have conflicting codes" : "use this code"} in {notebookName}.</p>
+            <p id={heading + "-summary"} className="mt-1 text-sm text-slate-600">{conflict.pages.length} pages in {notebookName} {differentLabels ? "have conflicting page codes" : "use this page code"}.</p>
           </div>
           <form method="dialog">
             <button type="submit" aria-label="Close comparison" className="grid size-8 cursor-pointer place-items-center border border-slate-300 text-slate-600 hover:bg-slate-50"><X size={15} /></button>

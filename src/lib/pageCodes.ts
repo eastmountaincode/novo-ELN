@@ -137,7 +137,7 @@ export function adoptLegacyPageCodes(userId: string, notebookId: string, seriesI
   const labels = new Set(reserved.map(r => r.code.toLowerCase()));
   const slots = new Set(reserved.filter(r => r.series_id === seriesId).map(r => r.number + "/" + r.part));
   const candidates = rows.filter(r => !r.protectedReason && (
-    r.issue === "Duplicate code" || r.issue === "Code already assigned" ||
+    r.issue === "Duplicate page code" || r.issue === "Page code already assigned" ||
     (!r.issue && !labels.has(r.code.toLowerCase()) && !slots.has(r.number + "/" + r.part))
   ));
   if (!candidates.length) return 0;
@@ -194,14 +194,14 @@ export function editIssuedPageCode(userId: string, pageId: string, expectedCode:
       EXISTS (SELECT 1 FROM page_signatures ps WHERE ps.page_id=p.id) AS finalized
     FROM ${pageCodeEntries} pc JOIN pages p ON p.id=pc.page_id JOIN notebooks n ON n.id=p.notebook_id
     JOIN page_code_series s ON s.id=pc.series_id WHERE p.id=${page}`);
-  if (!current) throw new PageCodeEditError("This page has no assigned code.", 409);
-  if (current.notebook_id !== current.series_notebook_id) throw new PageCodeEditError("This code belongs to the page’s original notebook.", 409);
+  if (!current) throw new PageCodeEditError("No page code has been assigned to this page.", 409);
+  if (current.notebook_id !== current.series_notebook_id) throw new PageCodeEditError("This page code belongs to the page’s original notebook.", 409);
   if (["1", "t"].includes(current.finalized)) throw new PageCodeEditError("This page is finalized.", 423);
   const conflict = "The page or its notebook changed. Refresh and try again.";
   const format = { prefix: current.prefix, suffix: current.suffix };
   const number = Number(current.number);
   const next = parsePageCodeEdit(value, format, number);
-  if (!next) throw new PageCodeEditError(`Use a code like ${format.prefix}${number}B${format.suffix}.`, 400);
+  if (!next) throw new PageCodeEditError(`Use a page code like ${format.prefix}${number}B${format.suffix}.`, 400);
   if (current.code !== expectedCode) {
     // A retry of a completed request can safely return its result.
     const expected = parsePageCodeEdit(expectedCode, format, number);
@@ -293,7 +293,7 @@ export function pageCodeIssue(notebookId: string, sourceId?: string, selectedSer
     const row = rows.find(r => r.id === sourceId);
     return row ? [{ seriesId: s.id, sourceId, number: row.number, reservedPart: families.get(row.number), sourceTitle: row.title, issue: row.issue }] : [];
   });
-  if (matches.length !== 1 || matches[0].issue) throw new Error("This page does not have an unambiguous code in this notebook.");
+  if (matches.length !== 1 || matches[0].issue) throw new Error("This page does not have an unambiguous page code in this notebook.");
   return matches[0];
 }
 

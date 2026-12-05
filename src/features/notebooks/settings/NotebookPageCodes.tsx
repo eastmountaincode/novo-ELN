@@ -25,11 +25,11 @@ export function NotebookPageCodes({ notebook, canEdit, onChanged }: { notebook: 
   const { previewRows, highest } = useMemo(() => {
     const { rows, highest } = inspectLegacyCodes(notebook.pages, { prefix, suffix });
     const legacyRows = rows.filter(row => row.issue || !row.protectedReason).map(row => ({
-      ...row, canSeparate: !row.protectedReason && (!row.issue || row.issue === "Duplicate code" || row.issue === "Code already assigned"),
+      ...row, canSeparate: !row.protectedReason && (!row.issue || row.issue === "Duplicate page code" || row.issue === "Page code already assigned"),
     }));
     const assignedConflicts = existing ? notebook.pages.flatMap(page => {
       if (!page.pageCode || page.codeSeriesId !== existing.id || !pageCodeConflict(notebook, page.id)) return [];
-      return [{ id: page.id, code: page.pageCode, title: page.title, subject: page.title, issue: "Duplicate code", canSeparate: false }];
+      return [{ id: page.id, code: page.pageCode, title: page.title, subject: page.title, issue: "Duplicate page code", canSeparate: false }];
     }) : [];
     return { previewRows: [...legacyRows, ...assignedConflicts], highest };
   }, [notebook, existing, prefix, suffix]);
@@ -114,8 +114,8 @@ export function NotebookPageCodes({ notebook, canEdit, onChanged }: { notebook: 
       {prefix && <details className="mt-4 border-t border-slate-200 pt-3">
         <summary className="w-fit cursor-pointer select-none text-sm font-medium text-slate-700">Preview existing titles</summary>
         <p className="my-3 text-sm text-slate-600">{eligible} unambiguous {eligible === 1 ? "title" : "titles"}, {review} to review.</p>
-        {canEdit && existing?.isDefault && toSeparate > 0 && <button type="button" className={buttonClass + " mb-3"} disabled={busy} onClick={() => void applyToExistingPages()}>Separate codes from {toSeparate} {toSeparate === 1 ? "title" : "titles"}</button>}
-        {applied !== null && <p role="status" className="mb-3 text-sm text-slate-700">Separated codes on {applied} {applied === 1 ? "page" : "pages"}.</p>}
+        {canEdit && existing?.isDefault && toSeparate > 0 && <button type="button" className={buttonClass + " mb-3"} disabled={busy} onClick={() => void applyToExistingPages()}>Separate page codes from {toSeparate} {toSeparate === 1 ? "title" : "titles"}</button>}
+        {applied !== null && <p role="status" className="mb-3 text-sm text-slate-700">Separated page codes from {applied} {applied === 1 ? "title" : "titles"}.</p>}
         {previewRows.length > 0 && <>
           <div className="mb-2 flex flex-wrap items-center gap-3">
             <input className={fieldClass + " max-w-64"} type="search" aria-label="Find an existing title" placeholder="Find an existing title" value={filter} onChange={e => { setFilter(e.target.value); setLimit(10); }} />
@@ -126,7 +126,7 @@ export function NotebookPageCodes({ notebook, canEdit, onChanged }: { notebook: 
               <td className="py-1.5 pr-3 text-slate-700">{row.code}</td>
               <td className="py-1.5 break-words text-slate-700">
                 {row.issue && <span className="block font-semibold">
-                  {existing && (row.issue === "Duplicate code" || row.issue === "Code already assigned")
+                  {existing && (row.issue === "Duplicate page code" || row.issue === "Page code already assigned")
                     ? <PageCodeWarning notebook={notebook} pageId={row.id} linkText={row.issue} />
                     : row.issue}
                 </span>}

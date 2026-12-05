@@ -4,7 +4,7 @@ export type PageCodeSeries = PageCodeFormat & { id: string; isDefault: boolean; 
 type LegacyPage = { id: string; title: string; pageCode?: string; lockedAt?: string; finalizedAt?: string };
 export type LegacyCodeRow = {
   id: string; title: string; code: string; subject: string; number: number; part: number;
-  issue: "" | "Duplicate code" | "Code already assigned" | "Check suffix" | "Check format";
+  issue: "" | "Duplicate page code" | "Page code already assigned" | "Check suffix" | "Check format";
   protectedReason: "" | "Locked page" | "Finalized page";
 };
 
@@ -74,8 +74,8 @@ export function inspectLegacyCodes(pages: readonly LegacyPage[], format: PageCod
   for (const row of rows) {
     if (row.issue) continue;
     const key = row.code.toLowerCase();
-    if (issuedLabels.has(key) || issuedSlots.has(`${row.number}/${row.part}`)) row.issue = "Code already assigned";
-    else if ((counts.get(key) ?? 0) > 1 || (partCounts.get(`${row.number}/${row.part}`) ?? 0) > 1) row.issue = "Duplicate code";
+    if (issuedLabels.has(key) || issuedSlots.has(`${row.number}/${row.part}`)) row.issue = "Page code already assigned";
+    else if ((counts.get(key) ?? 0) > 1 || (partCounts.get(`${row.number}/${row.part}`) ?? 0) > 1) row.issue = "Duplicate page code";
   }
   return { rows, families, highest };
 }

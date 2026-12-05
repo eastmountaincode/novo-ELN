@@ -1,7 +1,7 @@
 "use client";
 
 import { ExternalLink, TriangleAlert, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { formatDateTime } from "@/lib/dateTime";
 import { pageCodeConflict, type PageCodeConflict } from "@/lib/pageCodeConflicts";
@@ -12,21 +12,78 @@ type Props = { notebook?: Notebook; pageId: string; linkText?: string };
 export function PageCodeWarning({ notebook, pageId, linkText }: Props) {
   const conflict = pageCodeConflict(notebook, pageId);
   if (!notebook || !conflict) return linkText ?? null;
-  return <WarningButton key={pageId} conflict={conflict} notebookName={notebook.name} linkText={linkText} />;
+  if (linkText) return <ComparisonButton key={pageId} conflict={conflict} notebookName={notebook.name} linkText={linkText} />;
+  return <ConflictHint key={pageId} conflict={conflict} pageId={pageId} notebookName={notebook.name} />;
 }
 
-function WarningButton({ conflict, notebookName, linkText }: { conflict: PageCodeConflict; notebookName: string; linkText?: string }) {
+function ConflictHint({ conflict, pageId, notebookName }: { conflict: PageCodeConflict; pageId: string; notebookName: string }) {
+  const anchor = useRef<HTMLSpanElement>(null);
+  const tooltip = useRef<HTMLSpanElement>(null);
+  const id = useId();
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const open = hovered || focused;
+
+  useLayoutEffect(() => {
+    const trigger = anchor.current;
+    const hint = tooltip.current;
+    if (!open || !trigger || !hint) return;
+    hint.showPopover?.();
+    const position = () => {
+      const rect = trigger.getBoundingClientRect();
+      const box = hint.getBoundingClientRect();
+      const left = Math.min(rect.left + (rect.width - box.width) / 2, document.documentElement.clientWidth - box.width - 8);
+      const above = rect.bottom + box.height > window.innerHeight && rect.top >= box.height;
+      hint.style.left = `${Math.max(8, left)}px`;
+      hint.style.top = `${above ? rect.top - box.height : rect.bottom}px`;
+    };
+    function dismiss(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setHovered(false);
+        setFocused(false);
+      }
+    }
+    position();
+    window.addEventListener("resize", position);
+    document.addEventListener("scroll", position, true);
+    document.addEventListener("keydown", dismiss);
+    return () => {
+      window.removeEventListener("resize", position);
+      document.removeEventListener("scroll", position, true);
+      document.removeEventListener("keydown", dismiss);
+      if (hint.isConnected) hint.hidePopover?.();
+    };
+  }, [open]);
+
+  const other = conflict.pages.length === 2 ? conflict.pages.find(page => page.id !== pageId) : undefined;
+  const sameCode = conflict.pages.every(page => page.code.toLowerCase() === conflict.code.toLowerCase());
+  const message = other
+    ? `${sameCode ? "This code is also used" : `This code conflicts with ${other.code}`} on “${other.subject || "Untitled"}”.`
+    : `${conflict.pages.length} pages in ${notebookName} ${sameCode ? "share this code" : "have conflicting codes"}.`;
+
+  return <span className="relative inline-flex size-5 shrink-0 items-center justify-center"
+    onPointerEnter={event => { if (event.pointerType !== "touch") setHovered(true); }}
+    onPointerLeave={() => setHovered(false)}>
+    <span ref={anchor} role="img" tabIndex={0} aria-label={`Duplicate page code ${conflict.code}`} aria-describedby={id}
+      onFocus={event => setFocused(event.currentTarget.matches(":focus-visible"))} onBlur={() => setFocused(false)}
+      className="inline-flex size-full cursor-help items-center justify-center rounded-sm text-amber-700 focus-visible:outline-2 focus-visible:outline-current">
+      <TriangleAlert size={15} aria-hidden="true" className="-translate-y-px" />
+    </span>
+    <span ref={tooltip} id={id} role="tooltip" popover="manual" hidden={!open}
+      className="fixed inset-auto z-50 m-0 w-max max-w-[min(20rem,calc(100vw_-_1rem))] overflow-visible border-0 bg-transparent px-0 py-1 text-left text-xs font-normal">
+      <span className="block wrap-anywhere bg-slate-950 px-2 py-1 text-white shadow-sm">{message}</span>
+    </span>
+  </span>;
+}
+
+function ComparisonButton({ conflict, notebookName, linkText }: { conflict: PageCodeConflict; notebookName: string; linkText: string }) {
   const [open, setOpen] = useState(false);
-  const label = linkText
-    ? `${linkText}. Compare ${conflict.pages.length} pages with code ${conflict.code}`
-    : `Duplicate page code ${conflict.code}. Compare ${conflict.pages.length} pages`;
+  const label = `${linkText}. Compare ${conflict.pages.length} pages with code ${conflict.code}`;
   return <>
     <button type="button" aria-label={label} title={label} aria-haspopup="dialog"
-      className={`cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-current ${linkText
-        ? "text-left underline decoration-slate-400 underline-offset-2 hover:decoration-current"
-        : "relative inline-flex size-5 shrink-0 items-center justify-center text-amber-700 before:absolute before:-inset-0.5 hover:bg-amber-50"}`}
+      className="cursor-pointer rounded-sm text-left underline decoration-slate-400 underline-offset-2 hover:decoration-current focus-visible:outline-2 focus-visible:outline-current"
       onClick={() => setOpen(true)}>
-      {linkText ?? <TriangleAlert size={15} aria-hidden="true" className="-translate-y-px" />}
+      {linkText}
     </button>
     {open && createPortal(<ConflictDialog conflict={conflict} notebookName={notebookName} onClose={() => setOpen(false)} />, document.body)}
   </>;

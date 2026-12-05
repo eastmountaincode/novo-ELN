@@ -57,7 +57,7 @@ function ConflictHint({ conflict }: { conflict: PageCodeConflict }) {
 
   const sameCode = conflict.pages.every(page => page.code.toLowerCase() === conflict.code.toLowerCase());
   const message = sameCode
-    ? "More than one page in this notebook uses this page code."
+    ? "Another page in this notebook uses this page code."
     : "Another page in this notebook has a conflicting page code.";
 
   return <span className="relative inline-flex size-5 shrink-0 items-center justify-center"

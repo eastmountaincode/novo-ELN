@@ -21,8 +21,9 @@ import { normalizeTagList } from "@/lib/tags";
 import type { Notebook, PageEntry, PageStatus, Project, SearchResult } from "@/lib/types";
 import { projectColor } from "@/lib/workspaceDisplay";
 
+const DEFAULT_PAGE_SORT = { key: "updated", label: "Date updated" } as const;
 const PAGE_SORT_OPTIONS: Array<{ key: PageSortKey; label: string }> = [
-  { key: "updated", label: "Date updated" },
+  DEFAULT_PAGE_SORT,
   { key: "created", label: "Date created" },
   { key: "title", label: "Title" },
   { key: "pageCode", label: "Page code" },
@@ -32,7 +33,7 @@ const PAGE_SORT_STORAGE_KEY = "novo.pageSortKey";
 
 export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, pageMenuId, setPageMenuId, selectPage, createNewPage, pageCodeRevision, creatingPage, canEdit, deletePage, movePage, duplicatePage, duplicatingPageId, searchTagSuggestions, collapsed, toggleCollapsed }: { selectedProject?: Project; selectedNotebook?: Notebook; selectedPage?: PageEntry; pageMenuId: string | null; setPageMenuId: (id: string | null) => void; selectPage: (project: Project, notebook: Notebook, page: PageEntry) => void; createNewPage: () => void; pageCodeRevision: number; creatingPage: boolean; canEdit: boolean; deletePage: (page: PageEntry) => void; movePage: (page: PageEntry) => void; duplicatePage: (page: PageEntry) => void; duplicatingPageId: string; searchTagSuggestions: string[]; collapsed: boolean; toggleCollapsed: () => void }) {
   const pages = useMemo(() => selectedNotebook?.pages ?? [], [selectedNotebook]);
-  const [sortKey, setSortKey] = useState<PageSortKey>(readStoredPageSortKey);
+  const [preferredSortKey, setPreferredSortKey] = useState<PageSortKey>(readStoredPageSortKey);
   const [sortOptionsOpen, setSortOptionsOpen] = useState(false);
   const [filterOptionsOpen, setFilterOptionsOpen] = useState(false);
   const [activeFilterPanel, setActiveFilterPanel] = useState<"tags" | "status">("tags");
@@ -50,6 +51,9 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
   const sortOptionsRef = useRef<HTMLDivElement>(null);
   const filterOptionsRef = useRef<HTMLDivElement>(null);
   const pageListRef = useRef<HTMLDivElement>(null);
+  const pageCodesEnabled = selectedNotebook?.codeSeries?.some((series) => series.isDefault);
+  const sortOptions = PAGE_SORT_OPTIONS.filter((option) => option.key !== "pageCode" || pageCodesEnabled);
+  const { key: sortKey, label: sortLabel } = sortOptions.find((option) => option.key === preferredSortKey) ?? DEFAULT_PAGE_SORT;
   const availableTags = useMemo(() => normalizeTagList(pages.flatMap((page) => page.tags)).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" })), [pages]);
   const filteredPages = useMemo(() => filterNotebookPages(pages, selectedTags, selectedStatuses), [pages, selectedTags, selectedStatuses]);
   const sortedPages = useMemo(() => sortNotebookPages(filteredPages, sortKey, selectedNotebook), [filteredPages, sortKey, selectedNotebook]);
@@ -90,8 +94,8 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
   }, [searchNotebookId]);
 
   useEffect(() => {
-    writeStoredSortKey(PAGE_SORT_STORAGE_KEY, sortKey);
-  }, [sortKey]);
+    writeStoredSortKey(PAGE_SORT_STORAGE_KEY, preferredSortKey);
+  }, [preferredSortKey]);
 
   useEffect(() => {
     if (!sortOptionsOpen) return;
@@ -363,7 +367,7 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
                 aria-label="Sort pages"
                 aria-haspopup="dialog"
                 aria-expanded={sortOptionsOpen}
-                title={`Sort: ${PAGE_SORT_OPTIONS.find((option) => option.key === sortKey)?.label}`}
+                title={`Sort: ${sortLabel}`}
               >
                 <SlidersHorizontal size={16} />
               </button>
@@ -375,7 +379,7 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
                 >
                   <p className="px-3 pb-1.5 pt-2 text-xs font-semibold text-slate-500">Sort by</p>
                   <div className="space-y-1">
-                    {PAGE_SORT_OPTIONS.map((option) => {
+                    {sortOptions.map((option) => {
                       const selected = option.key === sortKey;
                       return (
                         <button
@@ -383,7 +387,7 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
                           type="button"
                           aria-pressed={selected}
                           onClick={() => {
-                            setSortKey(option.key);
+                            setPreferredSortKey(option.key);
                             setSortOptionsOpen(false);
                           }}
                           className={`flex h-9 w-full items-center justify-between gap-3 px-3 text-left text-sm font-medium ${selected ? "bg-slate-100 text-slate-950" : "text-slate-700 hover:bg-slate-50 hover:text-slate-950"}`}
@@ -582,5 +586,5 @@ function filterNotebookPages(pages: PageEntry[], selectedTags: string[], selecte
 }
 
 function readStoredPageSortKey() {
-  return readStoredSortKey(PAGE_SORT_STORAGE_KEY, PAGE_SORT_OPTIONS, "updated");
+  return readStoredSortKey(PAGE_SORT_STORAGE_KEY, PAGE_SORT_OPTIONS, DEFAULT_PAGE_SORT.key);
 }

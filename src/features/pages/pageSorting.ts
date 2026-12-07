@@ -14,7 +14,7 @@ export function sortNotebookPages(pages: readonly PageEntry[], sortKey: PageSort
       updated: timestampForSort(page.updatedAt),
     })).sort((left, right) => {
       if (left.code && right.code) {
-        return naturalOrder.compare(left.code, right.code) || right.updated - left.updated;
+        return naturalOrder.compare(right.code, left.code) || right.updated - left.updated;
       }
       if (left.code || right.code) return left.code ? -1 : 1;
       return right.updated - left.updated;

@@ -18,7 +18,7 @@ import {
   Trash2,
   UserCircle,
 } from "lucide-react";
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { NovoDeploymentLabel, NovoWordmark } from "@/components/NovoInstanceProvider";
 import { appBuildId, appVersion } from "@/generated/app-version";
 import { readStoredSortKey, timestampForSort, writeStoredSortKey } from "@/lib/clientSorting";
@@ -73,93 +73,79 @@ const SIDEBAR_VERSION_TEXT =
     ? `${appVersion} · ${appBuildId}`
     : appVersion;
 
+const NOTEBOOK_COLORS = [
+  { name: "Slate", value: "#64748b" },
+  { name: "Red", value: "#dc2626" },
+  { name: "Orange", value: "#ea580c" },
+  { name: "Amber", value: "#d97706" },
+  { name: "Yellow", value: "#ca8a04" },
+  { name: "Lime", value: "#65a30d" },
+  { name: "Green", value: "#16a34a" },
+  { name: "Teal", value: "#0d9488" },
+  { name: "Cyan", value: "#0891b2" },
+  { name: "Blue", value: "#2563eb" },
+  { name: "Indigo", value: "#4f46e5" },
+  { name: "Violet", value: "#7c3aed" },
+  { name: "Purple", value: "#9333ea" },
+  { name: "Pink", value: "#db2777" },
+  { name: "Rose", value: "#e11d48" },
+];
+
 function NotebookColorPicker({ color, onSelect }: { color: string; onSelect: (color: string) => Promise<void> }) {
-  const inputRef = useRef<HTMLInputElement>(null);
+  const paletteId = useId();
+  const [open, setOpen] = useState(false);
+  const [hexDraft, setHexDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
 
-  const saveColor = useEffectEvent(async (input: HTMLInputElement) => {
-    const picked = input.value;
-    if (input.disabled || picked === input.defaultValue) return;
-    input.disabled = true;
+  function selectColor(value: string) {
+    setHexDraft(null);
     setError("");
-    try {
-      await onSelect(picked);
-    } catch (reason) {
-      input.value = input.defaultValue;
+    void onSelect(value).catch(reason => {
       setError(reason instanceof Error ? reason.message : "Could not save the notebook color.");
-    } finally {
-      input.disabled = false;
-    }
-  });
+    });
+  }
 
-  useEffect(() => {
-    const control = inputRef.current;
-    if (!control) return;
-    const input = control;
-    const label = input.closest("label");
-    const supportsOpenPicker = window.CSS?.supports("selector(input:open)");
-    const listeners = new AbortController();
-    let edited = false;
-    let closeCheck: number | undefined;
-
-    function stopCloseCheck() {
-      window.clearTimeout(closeCheck);
-      closeCheck = undefined;
-    }
-    function finish() {
-      stopCloseCheck();
-      if (!edited) return;
-      edited = false;
-      void saveColor(input);
-    }
-    function checkWhenClosed() {
-      // Some browsers report native changes throughout an open color picker.
-      if (input.matches(":open")) closeCheck = window.setTimeout(checkWhenClosed, 60);
-      else finish();
-    }
-    function recordDraft() {
-      edited = true;
-    }
-    function onNativeChange() {
-      recordDraft();
-      if (supportsOpenPicker && closeCheck === undefined) checkWhenClosed();
-    }
-    function leavePicker(event: Event) {
-      // Capture the chosen value before clicking elsewhere unmounts the notebook menu.
-      // This also handles browsers that can't report whether the picker is open.
-      if (event.target instanceof Node && !label?.contains(event.target)) finish();
-    }
-    function cancel(event: KeyboardEvent) {
-      if (event.key !== "Escape" || !edited) return;
-      edited = false;
-      stopCloseCheck();
-      input.value = input.defaultValue;
-    }
-
-    const { signal } = listeners;
-    input.addEventListener("input", recordDraft, { signal });
-    input.addEventListener("change", onNativeChange, { signal });
-    document.addEventListener("pointerdown", leavePicker, { capture: true, signal });
-    document.addEventListener("focusin", leavePicker, { capture: true, signal });
-    document.addEventListener("keydown", cancel, { capture: true, signal });
-    return () => {
-      listeners.abort();
-      stopCloseCheck();
-    };
-  }, []);
+  function changeHex(value: string) {
+    const hex = /^#?([0-9a-f]{6})$/i.exec(value)?.[1];
+    if (hex) selectColor("#" + hex.toLowerCase());
+    else setHexDraft(value);
+  }
 
   return (
-    <>
-      <label className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm text-slate-200 hover:bg-white/10">
+    <div>
+      <button type="button" aria-expanded={open} aria-controls={paletteId} onClick={() => setOpen(value => !value)}
+        className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-slate-200 hover:bg-white/10">
         <span className="flex min-w-0 items-center gap-2">
           <Palette size={15} aria-hidden="true" className="shrink-0 text-slate-400" />
           <span>Color</span>
         </span>
-        <input ref={inputRef} type="color" defaultValue={color} title="Notebook color"
-          className="size-6 shrink-0 cursor-pointer border-0 bg-transparent p-0" />
-      </label>
+        <span className="size-4 shrink-0 rounded-sm border border-white/70 forced-color-adjust-none" style={{ backgroundColor: color }} />
+      </button>
+      <div id={paletteId} hidden={!open} className="space-y-2 px-3 pb-2">
+        <div role="group" aria-label="Notebook colors" className="grid grid-cols-5 gap-1">
+          {NOTEBOOK_COLORS.map(option => {
+            const selected = color === option.value;
+            return (
+              <button key={option.value} type="button" aria-label={option.name} aria-pressed={selected} title={option.name}
+                onClick={() => selectColor(option.value)}
+                className="grid size-6 place-items-center rounded-sm border border-white/70 forced-color-adjust-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white"
+                style={{ backgroundColor: option.value }}>
+                {selected && <span className="grid size-4 place-items-center rounded-full bg-slate-950 text-white">
+                  <Check size={11} aria-hidden="true" />
+                </span>}
+              </button>
+            );
+          })}
+        </div>
+        <label className="flex items-center gap-2 text-xs text-slate-300">
+          <span>Hex</span>
+          <input value={hexDraft ?? color} onChange={event => changeHex(event.currentTarget.value)} maxLength={7}
+            autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+            className="h-7 min-w-0 flex-1 border border-white/40 bg-slate-950 px-2 font-mono text-slate-100" />
+        </label>
+      </div>
       {error && <p role="alert" className="px-3 pb-2 text-xs text-rose-300">{error}</p>}
-    </>
+    </div>
   );
 }
 

@@ -81,6 +81,9 @@ type ProjectSelection = {
   project: Project;
 };
 
+type NotebookColorResult = { color: string; error?: string };
+type NotebookColorSave = { picked: string; result: Promise<NotebookColorResult> };
+
 export default function Home() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [pageCodeRevision, setPageCodeRevision] = useState(0);
@@ -133,7 +136,7 @@ export default function Home() {
   const loadedVersionRef = useRef("");
   const sessionTransitionInFlightRef = useRef(false);
   const workspaceEpochRef = useRef(0);
-  const pendingNotebookColorSaves = useRef(new Set<string>());
+  const pendingNotebookColorSaves = useRef(new Map<string, NotebookColorSave>());
 
   const applyPageSelection = useCallback((selection: PageSelection, urlMode: "none" | "push" | "replace" = "none") => {
     setPageMenuId(null);
@@ -799,23 +802,47 @@ export default function Home() {
 
   async function updateExistingNotebookColor(notebook: Notebook, color: string) {
     const nextColor = normalizeColor(color);
-    if (nextColor === normalizeColor(notebook.color)) return;
     const pending = pendingNotebookColorSaves.current;
-    if (pending.has(notebook.id)) throw new Error("The notebook color is still saving.");
-    pending.add(notebook.id);
+    const previous = pending.get(notebook.id);
+    const originalColor = normalizeColor(notebook.color);
+    if (nextColor === (previous?.picked ?? originalColor)) return;
+
     const userId = workspace?.user.id;
-    try {
-      const response = await fetch(`/api/notebooks/${notebook.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ color: nextColor }),
-      });
-      if (!response.ok) throw new Error("Could not save the notebook color.");
+    const workspaceEpoch = workspaceEpochRef.current;
+    function setNotebookColor(value: string, expectedColor?: string) {
       setWorkspace(current => current && current.user.id === userId
-        ? updateNotebookInWorkspace(current, notebook.id, candidate => ({ ...candidate, color: nextColor }))
+        ? updateNotebookInWorkspace(current, notebook.id, candidate =>
+          expectedColor && candidate.color !== expectedColor ? candidate : { ...candidate, color: value })
         : current);
-    } finally {
-      pending.delete(notebook.id);
+    }
+    setNotebookColor(nextColor);
+
+    // Keep rapid choices in order and restore the last saved color if the latest save fails.
+    const confirmed = previous?.result ?? Promise.resolve<NotebookColorResult>({ color: originalColor });
+    const result = confirmed.then(async (lastSaved): Promise<NotebookColorResult> => {
+      if (workspaceEpochRef.current !== workspaceEpoch) return lastSaved;
+      if (nextColor === lastSaved.color && !lastSaved.error) return lastSaved;
+      try {
+        const response = await fetch(`/api/notebooks/${notebook.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ color: nextColor }),
+        });
+        if (response.ok) return { color: nextColor };
+      } catch {
+        // Keep the confirmed color available for another selection or a retry.
+      }
+      return { color: lastSaved.color, error: "Could not save the notebook color." };
+    });
+    const selection = { picked: nextColor, result };
+    pending.set(notebook.id, selection);
+
+    const saved = await result;
+    if (pending.get(notebook.id) !== selection) return;
+    pending.delete(notebook.id);
+    if (saved.error && workspaceEpochRef.current === workspaceEpoch) {
+      setNotebookColor(saved.color, nextColor);
+      throw new Error(saved.error);
     }
   }
 

@@ -4,7 +4,7 @@ import type { JSONContent } from "@tiptap/react";
 import type { ReactNode } from "react";
 import { bodyToEditorDocument } from "@/lib/editor";
 import { editorFontFamily } from "@/lib/editorFonts";
-import { pageReferenceHref, type PageReferenceLookup } from "@/lib/pageReferenceTypes";
+import { pageReferenceHref, referenceDisplay, type PageReferenceLookup } from "@/lib/pageReferenceTypes";
 import type { Notebook, PageEntry } from "@/lib/types";
 
 type Mark = NonNullable<JSONContent["marks"]>[number];
@@ -69,7 +69,7 @@ function renderNode(node: JSONContent, index: number, referenceLabel: PageRefere
       return applyMarks(node.text ?? "", node.marks ?? [], index);
     case "pageReference": {
       const id = String(node.attrs?.id ?? "");
-      return <a key={index} href={pageReferenceHref(id)}>{referenceLabel(id) ?? String(node.attrs?.label || "Untitled")}</a>;
+      return <a key={index} href={pageReferenceHref(id)}>{referenceLabel(id, referenceDisplay(node.attrs?.display)) ?? String(node.attrs?.label || "Untitled")}</a>;
     }
     case "hardBreak":
       return <br key={index} />;

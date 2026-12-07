@@ -2445,34 +2445,53 @@ export function getAdminActivityEvents(adminUserId: string, options: { limit?: n
   assertAdmin(adminUserId);
   const limit = clampInteger(options.limit, 1, 100, 30);
   const offset = clampInteger(options.offset, 0, 1_000_000_000, 0);
-  const total = Number(queryOne("SELECT COUNT(*) AS count FROM audit_events")?.count ?? 0);
-  const events = querySql(`
-    SELECT
-      ae.id,
-      ae.entity_type,
-      ae.entity_id,
+  const batchId = isPostgresDatabase()
+    ? "CASE WHEN metadata_json IS JSON OBJECT THEN metadata_json::json ->> 'migrationPreviewSHA256' END"
+    : "CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.migrationPreviewSHA256') END";
+  const rows = querySql(`
+    WITH migration_entries AS (
+      SELECT id, page_id, notebook_id, created_at, updated_at, ${batchId} AS batch
+      FROM audit_events
+      WHERE actor_user_id IS NULL AND action IN ('page.code.assigned', 'notebook.page_codes.updated')
+    ), feed AS (
+      SELECT id, created_at, updated_at, NULL AS batch, 0 AS pages, 0 AS notebooks
+      FROM audit_events WHERE id NOT IN (SELECT id FROM migration_entries WHERE batch <> '')
+      UNION ALL
+      SELECT 'page-code-migration:' || batch, MIN(created_at), MAX(updated_at), batch,
+        COUNT(DISTINCT page_id), COUNT(DISTINCT notebook_id)
+      FROM migration_entries WHERE batch <> '' GROUP BY batch
+    ), feed_page AS (
+      SELECT * FROM feed ORDER BY updated_at DESC, created_at DESC, id DESC LIMIT ${limit} OFFSET ${offset}
+    )
+    SELECT totals.total, f.id, f.created_at, f.updated_at, f.batch, f.pages, f.notebooks,
+      ae.entity_type, ae.entity_id,
       COALESCE(ae.page_id, '') AS page_id,
       COALESCE(ae.notebook_id, '') AS notebook_id,
       COALESCE(ae.actor_user_id, '') AS actor_user_id,
       COALESCE(u.first_name, '') AS actor_first_name,
       COALESCE(u.last_name, '') AS actor_last_name,
       COALESCE(u.email, '') AS actor_email,
-      ae.action,
-      ae.summary,
-      ae.metadata_json,
-      ae.event_count,
-      ae.created_at,
-      ae.updated_at,
+      ae.action, ae.summary, ae.metadata_json, ae.event_count,
       COALESCE(p.title, '') AS page_title,
       COALESCE(n_direct.name, n_from_page.name, '') AS notebook_name
-    FROM audit_events ae
+    FROM (SELECT COUNT(*) AS total FROM feed) totals
+    LEFT JOIN feed_page f ON 1=1
+    LEFT JOIN audit_events ae ON ae.id = f.id AND f.batch IS NULL
     LEFT JOIN users u ON u.id = ae.actor_user_id
     LEFT JOIN pages p ON p.id = ae.page_id
     LEFT JOIN notebooks n_from_page ON n_from_page.id = p.notebook_id
     LEFT JOIN notebooks n_direct ON n_direct.id = ae.notebook_id
-    ORDER BY ae.updated_at DESC, ae.created_at DESC, ae.id DESC
-    LIMIT ${limit} OFFSET ${offset}
-  `).map(toAuditEvent);
+    ORDER BY f.updated_at DESC, f.created_at DESC, f.id DESC
+  `);
+  const total = Number(rows[0].total);
+  const events = rows.filter(row => row.id).map(row => {
+    if (!row.batch) return toAuditEvent(row);
+    return toAuditEvent({
+      ...row, entity_type: "system", entity_id: row.batch, action: "system.page_codes.migrated",
+      summary: "migrated page codes", actor_first_name: "Novo",
+      metadata_json: JSON.stringify({ pageCount: Number(row.pages), notebookCount: Number(row.notebooks) }),
+    });
+  });
   return {
     events,
     total,
@@ -4096,7 +4115,7 @@ function toAuditEvent(row: Record<string, string>): AuditEvent {
 }
 
 function auditEntityType(value: string): AuditEvent["entityType"] {
-  if (value === "notebook" || value === "attachment" || value === "tag" || value === "user") return value;
+  if (value === "system" || value === "notebook" || value === "attachment" || value === "tag" || value === "user") return value;
   return "page";
 }
 

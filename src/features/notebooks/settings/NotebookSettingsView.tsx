@@ -108,7 +108,6 @@ export function NotebookSettingsView({
               <h2 className="text-base font-semibold text-slate-950">Notebook overview</h2>
             </div>
             <div className="space-y-5">
-              <NotebookOverviewGroup title="Identity" rows={[{ label: "Notebook ID", value: notebook.id }]} />
               <NotebookOverviewGroup
                 title="Contents"
                 rows={[

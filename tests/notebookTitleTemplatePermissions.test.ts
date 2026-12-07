@@ -53,16 +53,16 @@ async function patchAs(userId: string | null, enabled = true) {
 }
 
 describe("notebook title template permissions", () => {
-  it.each(["owner", "editor", "admin"])("lets %s save, disable and re-enable the template used by new pages", async (userId) => {
+  it.each(["owner", "editor", "admin"])("lets %s save the legacy setting while new pages use separate codes", async (userId) => {
     const store = await import("../src/lib/store");
     expect((await patchAs(userId)).status).toBe(200);
-    expect(store.getPage(userId, store.createPage(userId, notebookId)).title).toBe("Experiment-1");
+    expect(store.getPage(userId, store.createPage(userId, notebookId))).toMatchObject({ title: "Untitled", pageCode: "2" });
     expect((await patchAs(userId, false)).status).toBe(200);
     expect(store.getPage(userId, store.createPage(userId, notebookId)).title).toBe("Untitled");
     expect((await patchAs(userId)).status).toBe(200);
-    expect(store.getPage(userId, store.createPage(userId, notebookId)).title).toBe("Experiment-2");
+    expect(store.getPage(userId, store.createPage(userId, notebookId))).toMatchObject({ title: "Untitled", pageCode: "4" });
     expect(store.getWorkspace(userId).notebooks.find(notebook => notebook.id === notebookId)).toMatchObject({
-      name: "Shared notebook", pageTitleTemplate: "Experiment-{number}", pageTitleTemplateEnabled: true,
+      name: "Shared notebook", pageTitleTemplate: "Experiment-{number}", pageTitleTemplateEnabled: false,
     });
   });
 
@@ -72,7 +72,31 @@ describe("notebook title template permissions", () => {
     expect((await patchAs(userId)).status).toBe(403);
     expect((await patchAs(userId, false)).status).toBe(403);
     expect(store.getWorkspace("owner").notebooks.find(notebook => notebook.id === notebookId)).toMatchObject({
-      pageTitleTemplate: "Original-{number}", pageTitleTemplateEnabled: true,
+      pageTitleTemplate: "Original-{number}", pageTitleTemplateEnabled: false,
+    });
+  });
+
+  it("uses a separate page code after switching and never reapplies the old title template", async () => {
+    const store = await import("../src/lib/store");
+    expect((await patchAs("editor")).status).toBe(200);
+    const oldPage = store.createPage("editor", notebookId);
+    expect(store.getPage("editor", oldPage)).toMatchObject({ title: "Untitled", pageCode: "2" });
+
+    expect(store.updateNotebookPageCodes("editor", notebookId, { prefix: "Experiment-", suffix: "" })).toMatchObject([
+      { prefix: "Experiment-", isDefault: true },
+    ]);
+    expect(store.getPage("editor", store.createPage("editor", notebookId))).toMatchObject({
+      title: "Untitled", pageCode: "Experiment-3",
+    });
+    expect(store.updateNotebookPageCodes("editor", notebookId, { prefix: "", suffix: "" })).toMatchObject([
+      { prefix: "", isDefault: true },
+    ]);
+    const plainPage = store.getPage("editor", store.createPage("editor", notebookId));
+    expect(plainPage.title).toBe("Untitled");
+    expect(plainPage.pageCode).toBe("4");
+    expect(store.getPage("editor", oldPage)).toMatchObject({ title: "Untitled", pageCode: "2" });
+    expect(store.getWorkspace("editor").notebooks.find(notebook => notebook.id === notebookId)).toMatchObject({
+      pageTitleTemplate: "Experiment-{number}", pageTitleTemplateEnabled: false,
     });
   });
 

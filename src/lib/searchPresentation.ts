@@ -1,5 +1,19 @@
 import type { SearchField, SearchMatchRange, SearchResult } from "./types";
 
+// Search matches the combined title. Keep highlights attached to the text they matched after splitting it.
+export function splitSearchPageCode(result: SearchResult, code: string, subject: string): SearchResult {
+  const start = result.title.length - result.title.trimStart().length;
+  const offset = result.title.length - subject.length;
+  if (offset < start + code.length || !result.title.startsWith(code, start) || !result.title.endsWith(subject)) return result;
+  const ranges = result.highlights?.title ?? [];
+  const clipped = (from: number, to: number): SearchMatchRange[] => ranges
+    .filter(([left, right]) => left < to && right > from)
+    .map(([left, right]) => [Math.max(from, left) - from, Math.min(to, right) - from]);
+  return { ...result, pageCode: code, title: subject, highlights: {
+    code: clipped(start, start + code.length), title: clipped(offset, result.title.length), snippet: result.highlights?.snippet ?? [],
+  } };
+}
+
 const excerptFields: SearchField[] = ["title", "body", "attachments", "tags"];
 
 function fold(value: string) {

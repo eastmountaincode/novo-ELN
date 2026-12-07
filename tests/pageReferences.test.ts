@@ -72,6 +72,26 @@ describe("page reference suggestions", () => {
     expect(suggestPageReferences("inactive", "")).toEqual([]);
     expect(suggestPageReferences("unknown", "")).toEqual([]);
   });
+
+  it("resolves stored IDs to current labels for viewing and exporting, respecting current access", async () => {
+    const { resolvePageReferenceLabels, exportedReferenceLabels } = await import("../src/lib/pageReferences");
+    const { bodyToEditorText } = await import("../src/lib/editor");
+    const store = await import("../src/lib/store");
+    const body = JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [
+      { type: "pageReference", attrs: { id: "older", label: "Old label" } },
+    ] }] });
+    store.updateNotebookPageCodes("admin", "shared", { prefix: "Trial-", suffix: "" });
+    store.updatePageCode("admin", "older", "", "5A");
+    const { execSql } = await import("../src/lib/sqlite");
+    execSql("UPDATE pages SET title='Revised title' WHERE id='older'");
+    expect(resolvePageReferenceLabels("viewer", ["older", "hidden", "missing"])).toEqual(new Map([
+      ["older", "Trial-5A Revised title"], ["hidden", "Unavailable page"], ["missing", "Unavailable page"],
+    ]));
+    store.updateNotebookPageCodes("admin", "shared", { prefix: "Run-", suffix: "" });
+    const labels = exportedReferenceLabels("viewer", body);
+    expect(bodyToEditorText(body, id => labels.get(id)).trim()).toBe("Run-5A Revised title");
+    expect(resolvePageReferenceLabels("inactive", ["older"]).get("older")).toBe("Unavailable page");
+  });
 });
 
 it("preserves a reference and its readable title through save, text and HTML exports", async () => {

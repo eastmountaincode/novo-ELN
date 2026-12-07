@@ -10,6 +10,7 @@ import { ResizeHandle } from "@/features/app/ResizeHandle";
 import { useNovoDocumentTitle } from "@/features/app/useNovoDocumentTitle";
 import { UpdateAvailableBanner } from "@/features/app/UpdateAvailableBanner";
 import { AuthView } from "@/features/auth/AuthView";
+import type { NotebookPageCodeChange, PageCodeUpdate } from "@/lib/pageCodeFormat";
 import { EditorPane } from "@/features/editor/EditorPane";
 import {
   cancelPageEditingSessionsRemoval,
@@ -26,9 +27,12 @@ import { PagesSidebar } from "@/features/pages/PagesSidebar";
 import {
   addPageToWorkspace,
   removePageFromWorkspace,
+  updateNotebookInWorkspace,
   updatePageInWorkspace,
   type PageUpdater,
 } from "@/features/pages/workspacePageState";
+import { PageReferenceContext } from "@/features/pages/PageReferenceContext";
+import { useLivePageReferenceLabels } from "@/features/pages/useLivePageReferenceLabels";
 import { SearchOverlay } from "@/features/search/SearchOverlay";
 import {
   emptySearchAdvancedFilters,
@@ -79,8 +83,12 @@ type ProjectSelection = {
   project: Project;
 };
 
+type NotebookColorResult = { color: string; error?: string };
+type NotebookColorSave = { picked: string; result: Promise<NotebookColorResult> };
+
 export default function Home() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [pageCodeRevision, setPageCodeRevision] = useState(0);
   const [authError, setAuthError] = useState("");
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -130,6 +138,7 @@ export default function Home() {
   const loadedVersionRef = useRef("");
   const sessionTransitionInFlightRef = useRef(false);
   const workspaceEpochRef = useRef(0);
+  const pendingNotebookColorSaves = useRef(new Map<string, NotebookColorSave>());
 
   const applyPageSelection = useCallback((selection: PageSelection, urlMode: "none" | "push" | "replace" = "none") => {
     setPageMenuId(null);
@@ -431,6 +440,13 @@ export default function Home() {
     return lookup;
   }, [workspace]);
 
+  const workspaceReferenceLabel = useCallback((id: string) => {
+    const target = pageLookup.get(id)?.page;
+    if (target) return (target.pageCode ? target.pageCode + " " : "") + (target.title || "Untitled");
+  }, [pageLookup]);
+  const referenceLabel = useLivePageReferenceLabels(activeView === "project" ? selectedPage?.body ?? "" : "",
+    JSON.stringify([workspace?.user.id, selectedPage?.id]), workspaceReferenceLabel);
+
   const hydratedSearchResults = useMemo<HydratedSearchResult[]>(() => {
     return searchResults.map((result) => ({ ...result, ...pageLookup.get(result.pageId) }));
   }, [pageLookup, searchResults]);
@@ -445,7 +461,7 @@ export default function Home() {
     if (!searchOpen) return;
     const trimmed = query.trim();
     const filterActive = hasSearchResultCriteria(searchFilters);
-    const searchKey = searchCacheKey({ query: trimmed, filters: searchFilters });
+    const searchKey = pageCodeRevision + "/" + searchCacheKey({ query: trimmed, filters: searchFilters });
     if (lastSearchKeyRef.current === searchKey) {
       setSearchLoading(false);
       setSearchApproxLoading(false);
@@ -503,7 +519,7 @@ export default function Home() {
       approxController.abort();
       window.clearTimeout(timeout);
     };
-  }, [query, searchFilters, searchOpen]);
+  }, [query, searchFilters, searchOpen, pageCodeRevision]);
 
   useEffect(() => {
     if (!searchOpen) return;
@@ -527,6 +543,7 @@ export default function Home() {
     }
 
     if (selection.view === "notebookSettings" && selection.notebookId) {
+      setPageCodeRevision(revision => revision + 1);
       const linkedNotebook = findNotebookSelection(data, selection.notebookId);
       if (linkedNotebook) {
         applyNotebookSettingsSelection(linkedNotebook, "replace");
@@ -672,6 +689,11 @@ export default function Home() {
     setWorkspace((current) => current ? updatePageInWorkspace(current, pageId, updater) : current);
   }, []);
 
+  const applyPageCode = useCallback((pageId: string, update: PageCodeUpdate) => {
+    updatePage(pageId, page => ({ ...page, ...update }));
+    setPageCodeRevision(value => value + 1);
+  }, [updatePage]);
+
   const patchPage = useCallback((pageId: string, patch: Partial<PageEntry>) => {
     updatePage(pageId, (page) => ({ ...page, ...patch }));
   }, [updatePage]);
@@ -789,20 +811,70 @@ export default function Home() {
 
   async function updateExistingNotebookColor(notebook: Notebook, color: string) {
     const nextColor = normalizeColor(color);
-    setWorkspace((current) => current ? {
-      ...current,
-      projects: current.projects.map((project) => ({
-        ...project,
-        notebooks: project.notebooks.map((candidate) => candidate.id === notebook.id ? { ...candidate, color: nextColor } : candidate),
-      })),
-      notebooks: current.notebooks.map((candidate) => candidate.id === notebook.id ? { ...candidate, color: nextColor } : candidate),
-    } : current);
-    const response = await fetch(`/api/notebooks/${notebook.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ color: nextColor }),
+    const pending = pendingNotebookColorSaves.current;
+    const previous = pending.get(notebook.id);
+    const originalColor = normalizeColor(notebook.color);
+    if (nextColor === (previous?.picked ?? originalColor)) return;
+
+    const userId = workspace?.user.id;
+    const workspaceEpoch = workspaceEpochRef.current;
+    function setNotebookColor(value: string, expectedColor?: string) {
+      setWorkspace(current => current && current.user.id === userId
+        ? updateNotebookInWorkspace(current, notebook.id, candidate =>
+          expectedColor && candidate.color !== expectedColor ? candidate : { ...candidate, color: value })
+        : current);
+    }
+    setNotebookColor(nextColor);
+
+    // Keep rapid choices in order and restore the last saved color if the latest save fails.
+    const confirmed = previous?.result ?? Promise.resolve<NotebookColorResult>({ color: originalColor });
+    const result = confirmed.then(async (lastSaved): Promise<NotebookColorResult> => {
+      if (workspaceEpochRef.current !== workspaceEpoch) return lastSaved;
+      if (nextColor === lastSaved.color && !lastSaved.error) return lastSaved;
+      try {
+        const response = await fetch(`/api/notebooks/${notebook.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ color: nextColor }),
+        });
+        if (response.ok) return { color: nextColor };
+      } catch {
+        // Keep the confirmed color available for another selection or a retry.
+      }
+      return { color: lastSaved.color, error: "Could not save the notebook color." };
     });
-    if (!response.ok) await refreshWorkspace({ projectId: selectedProject?.id, notebookId: selectedNotebook?.id, pageId: selectedPage?.id });
+    const selection = { picked: nextColor, result };
+    pending.set(notebook.id, selection);
+
+    const saved = await result;
+    if (pending.get(notebook.id) !== selection) return;
+    pending.delete(notebook.id);
+    if (saved.error && workspaceEpochRef.current === workspaceEpoch) {
+      setNotebookColor(saved.color, nextColor);
+      throw new Error(saved.error);
+    }
+  }
+
+  function applyNotebookCodeSeries(notebookId: string, change: NotebookPageCodeChange) {
+    const userId = workspace?.user.id;
+    const codes = new Map(change.pages.map(page => [page.id, page]));
+    function apply(notebook: Notebook) {
+      if (notebook.id !== notebookId && !notebook.pages.some(page => codes.has(page.id))) return notebook;
+      return { ...notebook,
+        ...(notebook.id === notebookId ? { codeSeries: change.codeSeries, pageTitleTemplateEnabled: false } : {}),
+        pages: notebook.pages.map(page => {
+          const row = codes.get(page.id);
+          if (!row) return page;
+          return { ...page, pageCode: row.pageCode, codeSeriesId: row.codeSeriesId, codeNumber: row.codeNumber,
+            title: row.subject ?? page.title };
+        }),
+      };
+    }
+    setWorkspace(current => current && current.user.id === userId ? { ...current,
+      notebooks: current.notebooks.map(apply),
+      projects: current.projects.map(project => ({ ...project, notebooks: project.notebooks.map(apply) })),
+    } : current);
+    setPageCodeRevision(value => value + 1);
   }
 
   function requestPageDelete(page: PageEntry) {
@@ -1071,7 +1143,7 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ notebookId: selectedNotebook.id }),
       });
-      if (!response.ok) return;
+      if (!response.ok) throw new Error((await response.json()).error || "Could not create page.");
       const body = (await response.json()) as { pageId: string; page?: PageEntry };
       const createdPage = body.page;
       if (!createdPage) {
@@ -1084,6 +1156,8 @@ export default function Home() {
       setSelectedNotebookId(selectedNotebook.id);
       setSelectedPageId(createdPage.id);
       writePageUrl(createdPage.id, "push");
+    } catch (reason) {
+      window.alert(reason instanceof Error ? reason.message : "Could not create page.");
     } finally {
       setCreatingPage(false);
     }
@@ -1119,6 +1193,7 @@ export default function Home() {
   const pagesColumnWidth = pagesCollapsed ? `${SIDEBAR_COLLAPSED_WIDTH}px` : `minmax(${PAGES_MIN_WIDTH}px, ${effectivePagesWidth}px)`;
 
   return (
+    <PageReferenceContext.Provider value={referenceLabel}>
     <main className="app-scroll-root overflow-x-auto bg-white text-slate-950">
       {(updateAvailable || previewKeys.has("update-banner")) && !updateBannerDismissed ? (
         <UpdateAvailableBanner preview={previewKeys.has("update-banner")} onDismiss={() => setUpdateBannerDismissed(true)} />
@@ -1174,6 +1249,7 @@ export default function Home() {
               members={workspace.members}
               renameNotebook={renameExistingNotebook}
               deleteNotebook={requestNotebookDelete}
+              onPageCodesSaved={applyNotebookCodeSeries}
               onChanged={() => refreshWorkspace({ projectId: selectedProject?.id, notebookId: selectedNotebook.id, view: "notebookSettings" })}
             />
           ) : (
@@ -1189,6 +1265,7 @@ export default function Home() {
               setPageMenuId={setPageMenuId}
               selectPage={selectPage}
               createNewPage={createNewPage}
+              pageCodeRevision={pageCodeRevision}
               creatingPage={creatingPage}
               canEdit={selectedNotebookCanEdit}
               deletePage={requestPageDelete}
@@ -1212,6 +1289,7 @@ export default function Home() {
                 pageLoading={!selectedPage.bodyLoaded || loadingPageId === selectedPage.id}
                 canEdit={selectedPageCanEdit}
                 canManageLock={selectedPageCanManageLock}
+                onCodeSaved={applyPageCode}
                 updatePage={updatePage}
                 openSpreadsheet={openSpreadsheetModal}
                 openPresentation={setPresentationModal}
@@ -1305,6 +1383,7 @@ export default function Home() {
           />
         ) : null}
     </main>
+    </PageReferenceContext.Provider>
   );
 }
 

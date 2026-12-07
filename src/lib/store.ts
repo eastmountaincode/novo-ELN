@@ -4,11 +4,13 @@ import path from "node:path";
 import bcrypt from "bcryptjs";
 import type { AccessRole, AdminActivityOverview, AdminAppSettings, AdminDataOverview, AdminTag, AdminUser, AppUser, Attachment, AuditEvent, BlockType, DatabaseSchemaOverview, Notebook, PageComment, PageCommentThread, PageEntry, PageSignature, PageSignatureTimestamp, PageStatus, Project, ShareMember, UserRole, UserSigningKey, Workspace } from "./types";
 import { readDatabaseSchema } from "./databaseSchema";
-import { bodyToEditorDocument, bodyToEditorText, commentThreadIdsFromBody, editorDocumentToBody, remapAttachmentCardsInBody, removeAttachmentCardsFromBody, removeCommentMarksFromBody, removeUnknownCommentMarksFromBody } from "./editor";
+import { bodyToEditorDocument, bodyToEditorText, pageReferenceExcerpt, commentThreadIdsFromBody, editorDocumentToBody, remapAttachmentCardsInBody, removeAttachmentCardsFromBody, removeCommentMarksFromBody, removeUnknownCommentMarksFromBody } from "./editor";
 import { buildPageFinalizationPackage } from "./pageFinalizationPackage";
 import { pageSignatureMeaningOption, type PageSignatureMeaning } from "./pageSignatureMeaning";
 import { calculatePageRecordHash, stableJsonStringify, type PageRecordManifest } from "./pageRecordPackage";
 import { proofDir, uploadDir } from "./paths";
+import { adoptLegacyPageCodes, configureCodeSeries, ensurePageCodeSchema, guardIssueSql, initializeNotebookPageCodesSql, issuePageCodeSql, lockCodeNotebookSql, pageCodeEntries, pageSubjectSql, pageCodeIssue, savePageCode, toCodeSeries } from "./pageCodes";
+import type { PageCodeFormat } from "./pageCodeFormat";
 import { ensurePostgresDatabase } from "./postgresSchema";
 import { deleteSearchIndexForNotebook, deleteSearchIndexForPage, queueSearchIndexForNotebook, queueSearchIndexForPage, rebuildSearchIndex, scheduleSearchIndexDrain } from "./search";
 import { execSql, isPostgresDatabase, queryOne, querySql, sql } from "./sqlite";
@@ -55,6 +57,7 @@ export function ensureDatabase() {
   if (initialized) return;
   if (isPostgresDatabase()) {
     ensurePostgresDatabase();
+    ensurePageCodeSchema();
     const searchIndexCount = Number(queryOne("SELECT COUNT(*) AS count FROM search_pages_fts")?.count ?? 0);
     if (searchIndexCount === 0 && countRows("pages") > 0) rebuildSearchIndex();
     initialized = true;
@@ -342,6 +345,7 @@ export function ensureDatabase() {
     );
   `);
   ensureNotebookContentRevisionTriggers();
+  ensurePageCodeSchema();
   const searchIndexCount = Number(queryOne("SELECT COUNT(*) AS count FROM search_pages_fts")?.count ?? 0);
   if (searchIndexCount === 0 && countRows("pages") > 0) rebuildSearchIndex();
   initialized = true;
@@ -943,6 +947,7 @@ export function createUser(input: { email: string; firstName: string; lastName?:
         VALUES (${sql(notebookId)}, ${sql(userId)}, 'owner');
         INSERT INTO pages (id, notebook_id, title, body, status, owner_id)
         VALUES (${sql(pageId)}, ${sql(notebookId)}, 'Untitled', '', '', ${sql(userId)});
+        ${initializeNotebookPageCodesSql(notebookId, pageId)}
         ${pageAuthorTagInsertSql(userId, pageId)}
         COMMIT;
       `);
@@ -1782,6 +1787,13 @@ export function getPageFinalizationPackageDownload(userId: string, pageId: strin
   };
 }
 
+function visibleFollowUpSourceSql(userId: string) {
+  return `CASE WHEN origin.notebook_id = p.notebook_id
+    OR EXISTS (SELECT 1 FROM notebook_members sm WHERE sm.notebook_id = origin.notebook_id AND sm.user_id = ${sql(userId)})
+    OR EXISTS (SELECT 1 FROM users su WHERE su.id = ${sql(userId)} AND su.role = 'admin')
+    THEN origin.id END`;
+}
+
 export function getWorkspace(userId: string): Workspace {
   ensureDatabase();
   const user = findUserById(userId);
@@ -1811,12 +1823,16 @@ export function getWorkspace(userId: string): Workspace {
     ORDER BY datetime(n.updated_at) DESC, lower(n.name) ASC
   `);
   const notebookIds = notebookRows.map((notebook) => notebook.id);
+  const seriesByNotebook = groupBy(notebookIds.length ? querySql(`
+    SELECT * FROM page_code_series WHERE notebook_id IN (${inList(notebookIds)}) ORDER BY is_default DESC, prefix, suffix
+  `) : [], "notebook_id");
   const pageRows = notebookIds.length
     ? querySql(`
         SELECT
           p.id,
           p.notebook_id,
-          p.title,
+          ${pageSubjectSql} AS title, pc.code, pc.series_id, pc.number AS code_number,
+          ${visibleFollowUpSourceSql(userId)} AS source_page_id,
           p.preview_text AS body_preview,
           p.status,
           p.owner_id,
@@ -1830,6 +1846,8 @@ export function getWorkspace(userId: string): Workspace {
           p.created_at,
           p.updated_at
         FROM pages p
+        LEFT JOIN ${pageCodeEntries} pc ON pc.page_id = p.id
+        LEFT JOIN pages origin ON origin.id = pc.source_page_id
         JOIN users u ON u.id = p.owner_id
         LEFT JOIN users locker ON locker.id = p.locked_by
         LEFT JOIN (
@@ -1841,6 +1859,9 @@ export function getWorkspace(userId: string): Workspace {
         ORDER BY datetime(p.created_at) DESC, lower(p.title) ASC
       `)
     : [];
+  const referenceExcerpts = new Map(notebookIds.length ? querySql(`SELECT id, body FROM pages
+    WHERE instr(body, '"pageReference"') > 0 AND notebook_id IN (${inList(notebookIds)})`)
+    .map(row => [row.id, pageReferenceExcerpt(row.body)] as const) : []);
   const pageIds = pageRows.map((page) => page.id);
   const tagRows = pageIds.length
     ? querySql(`
@@ -1873,12 +1894,14 @@ export function getWorkspace(userId: string): Workspace {
 
   const notebooks: Notebook[] = notebookRows.map((notebook) => {
     const pageTitleTemplate = String(notebook.page_title_template ?? "");
+    const codeSeries = (seriesByNotebook[notebook.id] ?? []).map(toCodeSeries);
     return {
       id: notebook.id,
       name: notebook.name,
       color: normalizeNotebookColor(notebook.color),
+      codeSeries,
       pageTitleTemplate,
-      pageTitleTemplateEnabled: databaseBoolean(notebook.page_title_template_enabled) && pageTitleTemplate.trim().length > 0,
+      pageTitleTemplateEnabled: !codeSeries.length && databaseBoolean(notebook.page_title_template_enabled) && pageTitleTemplate.trim().length > 0,
       ownerId: notebook.owner_id,
       createdAt: notebook.created_at,
       updatedAt: notebook.updated_at,
@@ -1888,8 +1911,10 @@ export function getWorkspace(userId: string): Workspace {
       id: page.id,
       notebookId: page.notebook_id,
       title: page.title,
+      ...(page.code ? { pageCode: page.code, codeSeriesId: page.series_id, codeNumber: Number(page.code_number), followUpToId: page.source_page_id || undefined } : {}),
       body: "",
       bodyPreview: page.body_preview,
+      referenceExcerpt: referenceExcerpts.get(page.id),
       bodyLoaded: false,
       status: normalizePageStatus(page.status),
       ownerId: page.owner_id,
@@ -1940,7 +1965,8 @@ export function getPage(userId: string, pageId: string): PageEntry {
     SELECT
       p.id,
       p.notebook_id,
-      p.title,
+      ${pageSubjectSql} AS title, pc.code, pc.series_id, pc.number AS code_number,
+      ${visibleFollowUpSourceSql(userId)} AS source_page_id,
       p.body,
       p.preview_text,
       p.status,
@@ -1955,6 +1981,8 @@ export function getPage(userId: string, pageId: string): PageEntry {
       p.created_at,
       p.updated_at
     FROM pages p
+    LEFT JOIN ${pageCodeEntries} pc ON pc.page_id = p.id
+    LEFT JOIN pages origin ON origin.id = pc.source_page_id
     JOIN users u ON u.id = p.owner_id
     LEFT JOIN users locker ON locker.id = p.locked_by
     WHERE p.id = ${sql(pageId)}
@@ -1992,6 +2020,7 @@ export function getPage(userId: string, pageId: string): PageEntry {
     id: page.id,
     notebookId: page.notebook_id,
     title: page.title,
+    ...(page.code ? { pageCode: page.code, codeSeriesId: page.series_id, codeNumber: Number(page.code_number), followUpToId: page.source_page_id || undefined } : {}),
     body: page.body,
     bodyPreview: page.preview_text || bodyToEditorText(page.body),
     bodyLoaded: true,
@@ -2467,6 +2496,7 @@ export function createNotebook(userId: string, name = "New Notebook") {
     VALUES (${sql(notebookId)}, ${sql(userId)}, 'owner');
     INSERT INTO pages (id, notebook_id, title, body, status, owner_id)
     VALUES (${sql(pageId)}, ${sql(notebookId)}, 'Untitled', ${sql(initialBody)}, '', ${sql(userId)});
+    ${initializeNotebookPageCodesSql(notebookId, pageId)}
     ${pageAuthorTagInsertSql(userId, pageId)}
     COMMIT;
   `);
@@ -2529,6 +2559,23 @@ export function updateNotebookPageTitleTemplate(userId: string, notebookId: stri
   queueSearchIndexForNotebook(notebookId);
 }
 
+export function applyNotebookPageCodes(userId: string, notebookId: string, seriesId: string) {
+  ensureDatabase();
+  assertNotebookEditAccess(userId, notebookId);
+  const applied = adoptLegacyPageCodes(userId, notebookId, seriesId);
+  if (applied) scheduleSearchIndexDrain();
+  return applied;
+}
+
+export function updateNotebookPageCodes(userId: string, notebookId: string, format: PageCodeFormat) {
+  ensureDatabase();
+  assertNotebookEditAccess(userId, notebookId);
+  configureCodeSeries(notebookId, format, userId);
+  scheduleSearchIndexDrain();
+  return querySql(`SELECT id, prefix, suffix, is_default, last_number FROM page_code_series
+    WHERE notebook_id = ${sql(notebookId)} ORDER BY is_default DESC, prefix, suffix`).map(toCodeSeries);
+}
+
 export function deleteNotebook(userId: string, notebookId: string) {
   ensureDatabase();
   assertNotebookManageAccess(userId, notebookId);
@@ -2540,31 +2587,44 @@ export function deleteNotebook(userId: string, notebookId: string) {
   deleteSearchIndexForNotebook(notebookId);
 }
 
-export function createPage(userId: string, notebookId: string) {
+export function createPage(userId: string, notebookId: string, sourceId?: string) {
   ensureDatabase();
   assertNotebookEditAccess(userId, notebookId);
   const pageId = randomUUID();
   ensureAuthorTagForNewPage(userId);
   const initialBody = readAppSettings().prependDateToNewPages ? formattedTodayForNewPage() : "";
-  const title = suggestPageTitle(notebookId);
+  const issue = pageCodeIssue(notebookId, sourceId);
+  const title = "Untitled";
   execSql(`
-    BEGIN;
+    BEGIN IMMEDIATE;
+    ${lockCodeNotebookSql(notebookId)}
+    ${guardIssueSql(notebookId, issue)}
     INSERT INTO pages (id, notebook_id, title, body, status, owner_id)
     VALUES (${sql(pageId)}, ${sql(notebookId)}, ${sql(title)}, ${sql(initialBody)}, '', ${sql(userId)});
+    ${issuePageCodeSql(pageId, issue)}
     UPDATE notebooks SET updated_at = datetime('now') WHERE id = ${sql(notebookId)};
     ${pageAuthorTagInsertSql(userId, pageId)}
     COMMIT;
   `);
-  recordPageAuditEvent(userId, pageId, "page.created", "created page");
+  const code = queryOne(`SELECT code FROM page_codes WHERE page_id = ${sql(pageId)}`)?.code;
+  recordPageAuditEvent(userId, pageId, "page.created", sourceId ? "created follow-up page" : "created page", { title, pageCode: code, sourcePageId: sourceId });
   queueSearchIndexForPage(pageId);
   return pageId;
+}
+
+export function updatePageCode(userId: string, pageId: string, expectedCode: string, value: string) {
+  ensureDatabase();
+  assertPageEditAccess(userId, pageId);
+  const saved = savePageCode(userId, pageId, expectedCode, value);
+  scheduleSearchIndexDrain();
+  return saved;
 }
 
 export function updatePage(userId: string, pageId: string, patch: { title?: string; body?: string; status?: PageStatus }) {
   ensureDatabase();
   for (let attempt = 0; attempt < 2; attempt += 1) {
     assertPageEditAccess(userId, pageId);
-    const row = queryOne(`SELECT notebook_id, title, body, status FROM pages WHERE id = ${sql(pageId)} LIMIT 1`);
+    const row = queryOne(`SELECT p.notebook_id, ${pageSubjectSql} AS title, p.body, p.status FROM pages p WHERE p.id = ${sql(pageId)} LIMIT 1`);
     if (!row) throw new Error("Page not found");
     const assignments: string[] = [];
     const normalizedStatus = patch.status !== undefined ? normalizePageStatus(patch.status) : undefined;
@@ -2628,6 +2688,7 @@ export function updatePage(userId: string, pageId: string, patch: { title?: stri
               ${referencedThreadGuard}
           ) THEN 1 ELSE 0 END
         );
+        ${titleChanged ? `DELETE FROM page_code_title_heads WHERE page_id=${sql(pageId)};` : ""}
         UPDATE pages SET ${assignments.join(", ")} WHERE id = ${sql(pageId)};
         UPDATE notebooks SET updated_at = datetime('now') WHERE id = ${sql(row.notebook_id)};
         COMMIT;
@@ -2823,7 +2884,7 @@ export function deletePage(userId: string, pageId: string) {
 export function duplicatePage(userId: string, pageId: string) {
   ensureDatabase();
   assertPageReadAccess(userId, pageId);
-  const page = queryOne(`SELECT notebook_id, title, body, status FROM pages WHERE id = ${sql(pageId)} LIMIT 1`);
+  const page = queryOne(`SELECT p.notebook_id, ${pageSubjectSql} AS title, p.body, p.status FROM pages p WHERE p.id = ${sql(pageId)} LIMIT 1`);
   if (!page) throw new Error("Page not found");
 
   const notebookId = String(page.notebook_id ?? "");
@@ -2844,6 +2905,7 @@ export function duplicatePage(userId: string, pageId: string) {
   `);
 
   const newPageId = randomUUID();
+  const issue = pageCodeIssue(notebookId);
   const copiedStorageKeys: string[] = [];
   const attachmentCopies = attachments.map((attachment) => {
     const originalName = attachment.original_name || "attachment.bin";
@@ -2881,9 +2943,12 @@ export function duplicatePage(userId: string, pageId: string) {
       `;
     }).join("\n");
     execSql(`
-      BEGIN;
+      BEGIN IMMEDIATE;
+      ${lockCodeNotebookSql(notebookId)}
+      ${guardIssueSql(notebookId, issue)}
       INSERT INTO pages (id, notebook_id, title, body, preview_text, status, owner_id)
       VALUES (${sql(newPageId)}, ${sql(notebookId)}, ${sql(title)}, ${sql(body)}, ${sql(bodyToEditorText(body).slice(0, 500))}, ${sql(page.status ?? "")}, ${sql(userId)});
+      ${issuePageCodeSql(newPageId, issue)}
       ${pageTagInsertSql(newPageId, tags)}
       ${attachmentCopies.map((attachment) => `
         INSERT INTO attachments (id, page_id, original_name, mime_type, size, storage_key, block_type, evernote_hash)
@@ -3053,10 +3118,13 @@ export function createImportedNotebook(input: { userId: string; name: string }) 
   ensureDatabase();
   const notebookId = randomUUID();
   execSql(`
+    BEGIN;
     INSERT INTO notebooks (id, name, owner_id, color)
     VALUES (${sql(notebookId)}, ${sql(input.name || "Evernote Import")}, ${sql(input.userId)}, ${sql(defaultNotebookColor(notebookId))});
     INSERT INTO notebook_members (notebook_id, user_id, role)
     VALUES (${sql(notebookId)}, ${sql(input.userId)}, 'owner');
+    ${initializeNotebookPageCodesSql(notebookId)}
+    COMMIT;
   `);
   return notebookId;
 }
@@ -3791,44 +3859,6 @@ function normalizePageTitleTemplate(value: string | undefined) {
   const matches = template.match(/\{number\}/g) ?? [];
   if (matches.length !== 1) throw new Error('Title template must include exactly one "{number}" placeholder.');
   return template;
-}
-
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function templateSegmentToRegex(value: string) {
-  return escapeRegExp(value).replace(/\\\s+/g, "\\s+").replace(/\\-/g, "[\\s-]*");
-}
-
-function pageTitleTemplateRegex(template: string) {
-  const [beforeNumber] = template.split("{number}");
-  return new RegExp(`^\\s*${templateSegmentToRegex(beforeNumber)}(\\d+)`, "i");
-}
-
-function uniquePageTitle(baseTitle: string, existingTitles: Set<string>) {
-  if (!existingTitles.has(baseTitle.toLowerCase())) return baseTitle;
-  let index = 2;
-  while (existingTitles.has(`${baseTitle} (${index})`.toLowerCase())) index += 1;
-  return `${baseTitle} (${index})`;
-}
-
-function suggestPageTitle(notebookId: string) {
-  const row = queryOne(`SELECT page_title_template, COALESCE(page_title_template_enabled, 0) AS page_title_template_enabled FROM notebooks WHERE id = ${sql(notebookId)} LIMIT 1`);
-  const titles = querySql(`SELECT title FROM pages WHERE notebook_id = ${sql(notebookId)}`).map((page) => String(page.title ?? ""));
-  const existingTitles = new Set(titles.map((title) => title.toLowerCase()));
-  if (!databaseBoolean(row?.page_title_template_enabled)) return "Untitled";
-  const template = normalizePageTitleTemplate(String(row?.page_title_template ?? ""));
-  if (!template) return "Untitled";
-  const regex = pageTitleTemplateRegex(template);
-  let maxNumber = 0;
-  for (const title of titles) {
-    const match = title.match(regex);
-    if (!match) continue;
-    const value = Number.parseInt(match[1], 10);
-    if (Number.isFinite(value)) maxNumber = Math.max(maxNumber, value);
-  }
-  return uniquePageTitle(template.replace("{number}", String(maxNumber + 1)), existingTitles);
 }
 
 function normalizeAccessRole(value: string | undefined | null): AccessRole {

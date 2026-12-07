@@ -8,7 +8,7 @@ import { bodyToEditorDocument, bodyToEditorText } from "./editor";
 import { editorFontFamily } from "./editorFonts";
 import { uploadDir } from "./paths";
 import type { Attachment, Notebook, PageEntry } from "./types";
-import { pageReferenceHref } from "./pageReferenceTypes";
+import { pageReferenceHref, visitPageReferences } from "./pageReferenceTypes";
 
 type ExportNotebook = Pick<Notebook, "id" | "name" | "color">;
 
@@ -23,8 +23,13 @@ export function pageExportFilename(page: PageEntry, extension: "pdf" | "zip") {
   return `${base}.${extension}`;
 }
 
-export async function buildPageExportHtml(page: PageEntry, notebook: ExportNotebook, options: { archiveAttachmentNames?: Map<string, string> } = {}) {
+export async function buildPageExportHtml(page: PageEntry, notebook: ExportNotebook, options: { archiveAttachmentNames?: Map<string, string>; referenceLabels?: ReadonlyMap<string, string> } = {}) {
   const document = bodyToEditorDocument(page.body);
+  const labels = options.referenceLabels;
+  if (labels) visitPageReferences(document, (id, node) => {
+    const label = labels.get(id);
+    if (label && node.attrs) node.attrs.label = label;
+  });
   const attachmentMap = new Map(page.attachments.map((attachment) => [attachment.id, attachment]));
   const context: RenderContext = {
     attachmentMap,
@@ -77,6 +82,7 @@ export async function buildPageExportHtml(page: PageEntry, notebook: ExportNoteb
   <header>
     <h1>${escapeHtml(page.title || "Untitled page")}</h1>
     <div class="meta">
+      ${page.pageCode ? `<div class="meta-row"><span class="meta-label">Page code:</span><span>${escapeHtml(page.pageCode)}</span></div>` : ""}
       <div class="meta-row"><span class="meta-label">Notebook:</span><span>${escapeHtml(notebook.name)}</span></div>
       <div class="meta-row"><span class="meta-label">Created:</span><span>${escapeHtml(formatDateTime(page.createdAt))}</span></div>
       <div class="meta-row"><span class="meta-label">Updated:</span><span>${escapeHtml(formatDateTime(page.updatedAt))}</span></div>
@@ -91,7 +97,7 @@ export async function buildPageExportHtml(page: PageEntry, notebook: ExportNoteb
 </html>`;
 }
 
-export async function buildPageExportArchive(page: PageEntry, notebook: ExportNotebook) {
+export async function buildPageExportArchive(page: PageEntry, notebook: ExportNotebook, referenceLabels?: ReadonlyMap<string, string>) {
   const entries: Record<string, Uint8Array> = {};
   const archiveAttachmentNames = new Map<string, string>();
   const usedNames = new Map<string, number>();
@@ -122,8 +128,8 @@ export async function buildPageExportArchive(page: PageEntry, notebook: ExportNo
   };
 
   entries["page.json"] = strToU8(JSON.stringify(metadata, null, 2));
-  entries["page.html"] = strToU8(await buildPageExportHtml(page, notebook, { archiveAttachmentNames }));
-  entries["page.txt"] = strToU8(bodyToEditorText(page.body));
+  entries["page.html"] = strToU8(await buildPageExportHtml(page, notebook, { archiveAttachmentNames, referenceLabels }));
+  entries["page.txt"] = strToU8(bodyToEditorText(page.body, id => referenceLabels?.get(id)));
   if (missingAttachments.length) {
     entries["missing-attachments.json"] = strToU8(JSON.stringify(missingAttachments, null, 2));
   }

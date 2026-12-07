@@ -6,9 +6,10 @@ import { NotebookAccessList } from "@/features/notebooks/settings/NotebookAccess
 import { NotebookMemberRemovalModal } from "@/features/notebooks/settings/NotebookMemberRemovalModal";
 import { NotebookOverviewGroup } from "@/features/notebooks/settings/NotebookOverviewGroup";
 import { NotebookShareForm } from "@/features/notebooks/settings/NotebookShareForm";
-import { NotebookTitleTemplateSettings } from "@/features/notebooks/settings/NotebookTitleTemplateSettings";
+import { NotebookPageCodes } from "@/features/notebooks/settings/NotebookPageCodes";
 import { formatDateTime } from "@/lib/dateTime";
 import { formatBytes } from "@/lib/formatBytes";
+import type { NotebookPageCodeChange } from "@/lib/pageCodeFormat";
 import type { AccessRole, AppUser, Notebook, ShareMember } from "@/lib/types";
 
 type NotebookSettingsViewProps = {
@@ -17,6 +18,7 @@ type NotebookSettingsViewProps = {
   members: AppUser[];
   renameNotebook: (notebook: Notebook) => void;
   deleteNotebook: (notebook: Notebook) => void;
+  onPageCodesSaved: (notebookId: string, change: NotebookPageCodeChange) => void;
   onChanged: () => Promise<void>;
 };
 
@@ -28,6 +30,7 @@ export function NotebookSettingsView({
   members,
   renameNotebook,
   deleteNotebook,
+  onPageCodesSaved,
   onChanged,
 }: NotebookSettingsViewProps) {
   const canManage = notebook.accessRole === "owner";
@@ -107,7 +110,6 @@ export function NotebookSettingsView({
               <h2 className="text-base font-semibold text-slate-950">Notebook overview</h2>
             </div>
             <div className="space-y-5">
-              <NotebookOverviewGroup title="Identity" rows={[{ label: "Notebook ID", value: notebook.id }]} />
               <NotebookOverviewGroup
                 title="Contents"
                 rows={[
@@ -169,15 +171,8 @@ export function NotebookSettingsView({
 
         {activeTab === "settings" ? (
           <div className="max-w-2xl space-y-6">
-            <NotebookTitleTemplateSettings
-              key={JSON.stringify([notebook.id, notebook.pageTitleTemplate, notebook.pageTitleTemplateEnabled])}
-              notebookId={notebook.id}
-              savedValue={notebook.pageTitleTemplate ?? ""}
-              savedEnabled={Boolean(notebook.pageTitleTemplateEnabled)}
-              notebookColor={notebook.color}
-              canEdit={canEdit}
-              onChanged={onChanged}
-            />
+            <NotebookPageCodes key={notebook.id} notebookId={notebook.id}
+              codeSeries={notebook.codeSeries} canEdit={canEdit} onSaved={onPageCodesSaved} />
 
             {canEdit || canManage ? (
               <section className="border border-slate-200 bg-white p-4">

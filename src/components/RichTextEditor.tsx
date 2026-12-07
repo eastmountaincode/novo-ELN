@@ -57,7 +57,7 @@ import {
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { PresentationPreviewCarousel } from "@/components/PresentationPreviewCarousel";
-import { createPageReferenceExtension } from "@/components/editor/PageReference";
+import { createPageReferences } from "@/components/editor/PageReference";
 import { FontFamilyMenu } from "@/components/editor/FontFamilyMenu";
 import { toolbarMenuContentClassName, toolbarMenuItemClassName, toolbarMenuLabelClassName, toolbarMenuTriggerClassName, toolbarTextMenuTriggerClassName } from "@/components/editor/toolbarMenuStyles";
 import {
@@ -83,6 +83,7 @@ export type InlineAttachmentAttrs = {
 };
 
 type RichTextEditorProps = {
+  referenceLabel: import("@/lib/pageReferenceTypes").PageReferenceLookup;
   pageId: string;
   value: string;
   onChange: (value: string) => void;
@@ -233,8 +234,9 @@ export function attachmentToInlineAttrs(attachment: Attachment): InlineAttachmen
   };
 }
 
-export function RichTextEditor({ pageId, value, onChange, onBlur, uploadInlineFile, onInlineAttachmentInserted, openSpreadsheet, openPresentation, onPrint, onExportPdf, onExportArchive, exporting = false, onCreateComment, onDiscardComment, runEditorMutation, editorBusy = false, onSelectCommentThread, commentThreadToRemove = "", onCommentThreadRemoved, readOnly = false }: RichTextEditorProps) {
+export function RichTextEditor({ pageId, referenceLabel, value, onChange, onBlur, uploadInlineFile, onInlineAttachmentInserted, openSpreadsheet, openPresentation, onPrint, onExportPdf, onExportArchive, exporting = false, onCreateComment, onDiscardComment, runEditorMutation, editorBusy = false, onSelectCommentThread, commentThreadToRemove = "", onCommentThreadRemoved, readOnly = false }: RichTextEditorProps) {
   const lastPageId = useRef(pageId);
+  const [pageReferences] = useState(() => createPageReferences(pageId, referenceLabel));
   const dirty = useRef(false);
   const initialCanonicalBody = useRef<string | null>(null);
   if (initialCanonicalBody.current === null) initialCanonicalBody.current = editorDocumentToBody(bodyToEditorDocument(value));
@@ -284,7 +286,7 @@ export function RichTextEditor({ pageId, value, onChange, onBlur, uploadInlineFi
       }),
       EditorTabBehavior,
       InsertDateShortcut,
-      createPageReferenceExtension(() => lastPageId.current),
+      pageReferences.extension,
       Underline,
       TextStyle,
       FontFamily,
@@ -367,6 +369,16 @@ export function RichTextEditor({ pageId, value, onChange, onBlur, uploadInlineFi
   });
   const canUndo = historyState?.canUndo ?? false;
   const canRedo = historyState?.canRedo ?? false;
+
+  useLayoutEffect(() => {
+    pageReferences.updateSource(pageId, referenceLabel);
+    if (!editor || editor.isDestroyed) return;
+    // Refresh the label of each atom in place. This is presentation, not an edit to the note.
+    for (const link of editor.view.dom.querySelectorAll<HTMLAnchorElement>("a.novo-page-reference[data-id]")) {
+      const label = referenceLabel(link.dataset.id ?? "") ?? link.dataset.label ?? "Untitled";
+      if (link.textContent !== label) link.textContent = label;
+    }
+  }, [editor, pageId, pageReferences, referenceLabel]);
 
   useEffect(() => {
     if (!editor) return;

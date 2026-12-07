@@ -3,6 +3,7 @@
 import { Check, ChevronLeft, ChevronRight, Filter, Flag, Loader2, Plus, Search, SlidersHorizontal, Tag, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PageCard } from "@/features/pages/PageCard";
+import { sortNotebookPages, type PageSortKey } from "@/features/pages/pageSorting";
 import { getPageStatusLabel, PAGE_STATUS_OPTIONS, StatusDot } from "@/features/pages/PageStatus";
 import { SearchOverlay } from "@/features/search/SearchOverlay";
 import {
@@ -15,24 +16,24 @@ import {
   type HydratedSearchResult,
   type SearchAdvancedFilters,
 } from "@/features/search/searchModel";
-import { readStoredSortKey, timestampForSort, writeStoredSortKey } from "@/lib/clientSorting";
+import { readStoredSortKey, writeStoredSortKey } from "@/lib/clientSorting";
 import { normalizeTagList } from "@/lib/tags";
 import type { Notebook, PageEntry, PageStatus, Project, SearchResult } from "@/lib/types";
 import { projectColor } from "@/lib/workspaceDisplay";
 
-type PageSortKey = "updated" | "created" | "title";
-
+const DEFAULT_PAGE_SORT = { key: "updated", label: "Date updated" } as const;
 const PAGE_SORT_OPTIONS: Array<{ key: PageSortKey; label: string }> = [
-  { key: "updated", label: "Date updated" },
+  DEFAULT_PAGE_SORT,
   { key: "created", label: "Date created" },
   { key: "title", label: "Title" },
+  { key: "pageCode", label: "Page code" },
 ];
 
 const PAGE_SORT_STORAGE_KEY = "novo.pageSortKey";
 
-export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, pageMenuId, setPageMenuId, selectPage, createNewPage, creatingPage, canEdit, deletePage, movePage, duplicatePage, duplicatingPageId, searchTagSuggestions, collapsed, toggleCollapsed }: { selectedProject?: Project; selectedNotebook?: Notebook; selectedPage?: PageEntry; pageMenuId: string | null; setPageMenuId: (id: string | null) => void; selectPage: (project: Project, notebook: Notebook, page: PageEntry) => void; createNewPage: () => void; creatingPage: boolean; canEdit: boolean; deletePage: (page: PageEntry) => void; movePage: (page: PageEntry) => void; duplicatePage: (page: PageEntry) => void; duplicatingPageId: string; searchTagSuggestions: string[]; collapsed: boolean; toggleCollapsed: () => void }) {
+export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, pageMenuId, setPageMenuId, selectPage, createNewPage, pageCodeRevision, creatingPage, canEdit, deletePage, movePage, duplicatePage, duplicatingPageId, searchTagSuggestions, collapsed, toggleCollapsed }: { selectedProject?: Project; selectedNotebook?: Notebook; selectedPage?: PageEntry; pageMenuId: string | null; setPageMenuId: (id: string | null) => void; selectPage: (project: Project, notebook: Notebook, page: PageEntry) => void; createNewPage: () => void; pageCodeRevision: number; creatingPage: boolean; canEdit: boolean; deletePage: (page: PageEntry) => void; movePage: (page: PageEntry) => void; duplicatePage: (page: PageEntry) => void; duplicatingPageId: string; searchTagSuggestions: string[]; collapsed: boolean; toggleCollapsed: () => void }) {
   const pages = useMemo(() => selectedNotebook?.pages ?? [], [selectedNotebook]);
-  const [sortKey, setSortKey] = useState<PageSortKey>(readStoredPageSortKey);
+  const [preferredSortKey, setPreferredSortKey] = useState<PageSortKey>(readStoredPageSortKey);
   const [sortOptionsOpen, setSortOptionsOpen] = useState(false);
   const [filterOptionsOpen, setFilterOptionsOpen] = useState(false);
   const [activeFilterPanel, setActiveFilterPanel] = useState<"tags" | "status">("tags");
@@ -50,9 +51,12 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
   const sortOptionsRef = useRef<HTMLDivElement>(null);
   const filterOptionsRef = useRef<HTMLDivElement>(null);
   const pageListRef = useRef<HTMLDivElement>(null);
+  const pageCodesEnabled = selectedNotebook?.codeSeries?.some((series) => series.isDefault);
+  const sortOptions = PAGE_SORT_OPTIONS.filter((option) => option.key !== "pageCode" || pageCodesEnabled);
+  const { key: sortKey, label: sortLabel } = sortOptions.find((option) => option.key === preferredSortKey) ?? DEFAULT_PAGE_SORT;
   const availableTags = useMemo(() => normalizeTagList(pages.flatMap((page) => page.tags)).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" })), [pages]);
   const filteredPages = useMemo(() => filterNotebookPages(pages, selectedTags, selectedStatuses), [pages, selectedTags, selectedStatuses]);
-  const sortedPages = useMemo(() => sortNotebookPages(filteredPages, sortKey), [filteredPages, sortKey]);
+  const sortedPages = useMemo(() => sortNotebookPages(filteredPages, sortKey, selectedNotebook), [filteredPages, sortKey, selectedNotebook]);
   const filterActive = selectedTags.length > 0 || selectedStatuses.length > 0;
   const filterCount = selectedTags.length + selectedStatuses.length;
   const pageWord = pages.length === 1 ? "page" : "pages";
@@ -90,8 +94,8 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
   }, [searchNotebookId]);
 
   useEffect(() => {
-    writeStoredSortKey(PAGE_SORT_STORAGE_KEY, sortKey);
-  }, [sortKey]);
+    writeStoredSortKey(PAGE_SORT_STORAGE_KEY, preferredSortKey);
+  }, [preferredSortKey]);
 
   useEffect(() => {
     if (!sortOptionsOpen) return;
@@ -164,7 +168,7 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
     const notebookId = selectedNotebook?.id;
     const trimmed = notebookQuery.trim();
     const filterActive = hasSearchResultCriteria(notebookSearchFilters);
-    const searchKey = searchCacheKey({ query: trimmed, filters: notebookSearchFilters, notebookId });
+    const searchKey = pageCodeRevision + "/" + searchCacheKey({ query: trimmed, filters: notebookSearchFilters, notebookId });
     if (lastNotebookSearchKeyRef.current === searchKey) {
       setNotebookSearchLoading(false);
       setNotebookSearchApproxLoading(false);
@@ -222,7 +226,7 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
       approxController.abort();
       window.clearTimeout(timeout);
     };
-  }, [notebookQuery, notebookSearchFilters, notebookSearchOpen, selectedNotebook?.id]);
+  }, [notebookQuery, notebookSearchFilters, notebookSearchOpen, selectedNotebook?.id, pageCodeRevision]);
 
   useEffect(() => {
     if (collapsed || !selectedProject || !selectedNotebook || sortedPages.length < 2) return;
@@ -338,7 +342,7 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
         </div>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <button onClick={createNewPage} disabled={creatingPage || !selectedNotebook || !canEdit} className="inline-flex h-8 items-center gap-1.5 border bg-white px-2.5 text-sm font-medium hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60" style={{ borderColor: color, color }} title={canEdit ? "Create page" : "Viewer access cannot create pages"}>
+            <button type="button" onClick={createNewPage} disabled={creatingPage || !selectedNotebook || !canEdit} className="inline-flex h-8 items-center gap-1.5 border bg-white px-2.5 text-sm font-medium hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60" style={{ borderColor: color, color }} title={canEdit ? "Create page" : "Viewer access cannot create pages"}>
               {creatingPage ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
               {creatingPage ? "Creating" : "Page"}
             </button>
@@ -363,7 +367,7 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
                 aria-label="Sort pages"
                 aria-haspopup="dialog"
                 aria-expanded={sortOptionsOpen}
-                title={`Sort: ${PAGE_SORT_OPTIONS.find((option) => option.key === sortKey)?.label}`}
+                title={`Sort: ${sortLabel}`}
               >
                 <SlidersHorizontal size={16} />
               </button>
@@ -375,14 +379,15 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
                 >
                   <p className="px-3 pb-1.5 pt-2 text-xs font-semibold text-slate-500">Sort by</p>
                   <div className="space-y-1">
-                    {PAGE_SORT_OPTIONS.map((option) => {
+                    {sortOptions.map((option) => {
                       const selected = option.key === sortKey;
                       return (
                         <button
                           key={option.key}
                           type="button"
+                          aria-pressed={selected}
                           onClick={() => {
-                            setSortKey(option.key);
+                            setPreferredSortKey(option.key);
                             setSortOptionsOpen(false);
                           }}
                           className={`flex h-9 w-full items-center justify-between gap-3 px-3 text-left text-sm font-medium ${selected ? "bg-slate-100 text-slate-950" : "text-slate-700 hover:bg-slate-50 hover:text-slate-950"}`}
@@ -533,6 +538,7 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
             <PageCard
               key={page.id}
               page={page}
+              notebook={selectedNotebook}
               active={selectedPage?.id === page.id}
               accentColor={color}
               menuOpen={pageMenuId === page.id}
@@ -580,21 +586,5 @@ function filterNotebookPages(pages: PageEntry[], selectedTags: string[], selecte
 }
 
 function readStoredPageSortKey() {
-  return readStoredSortKey(PAGE_SORT_STORAGE_KEY, PAGE_SORT_OPTIONS, "updated");
-}
-
-function sortNotebookPages(pages: PageEntry[], sortKey: PageSortKey) {
-  return pages
-    .map((page, index) => ({ page, index }))
-    .sort((left, right) => {
-      if (sortKey === "title") {
-        const titleCompare = (left.page.title || "Untitled").localeCompare(right.page.title || "Untitled", undefined, { sensitivity: "base", numeric: true });
-        return titleCompare || left.index - right.index;
-      }
-
-      const field = sortKey === "created" ? "createdAt" : "updatedAt";
-      const timestampCompare = timestampForSort(right.page[field]) - timestampForSort(left.page[field]);
-      return timestampCompare || left.index - right.index;
-    })
-    .map(({ page }) => page);
+  return readStoredSortKey(PAGE_SORT_STORAGE_KEY, PAGE_SORT_OPTIONS, DEFAULT_PAGE_SORT.key);
 }

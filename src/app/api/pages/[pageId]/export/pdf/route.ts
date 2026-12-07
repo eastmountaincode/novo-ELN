@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/auth";
 import { buildPageExportHtml, pageExportFilename } from "@/lib/pageExport";
+import { exportedReferenceLabels } from "@/lib/pageReferences";
 import { getPage, getPageNotebook } from "@/lib/store";
 
 const execFileAsync = promisify(execFile);
@@ -21,7 +22,7 @@ export async function GET(_request: Request, context: { params: Promise<{ pageId
   try {
     const page = getPage(user.id, pageId);
     const notebook = getPageNotebook(user.id, pageId);
-    const html = await buildPageExportHtml(page, notebook);
+    const html = await buildPageExportHtml(page, notebook, { referenceLabels: exportedReferenceLabels(user.id, page.body) });
     const filename = pageExportFilename(page, "pdf");
 
     workDir = await mkdtemp(path.join(os.tmpdir(), "novo-page-export-"));

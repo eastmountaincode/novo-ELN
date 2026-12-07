@@ -1,5 +1,6 @@
 import { bodyToEditorText } from "./editor";
-import { createSearchPresentation } from "./searchPresentation";
+import { createSearchPresentation, splitSearchPageCode } from "./searchPresentation";
+import { pageCodeEntries, pageSubjectSql } from "./pageCodes";
 import { execSql, isPostgresDatabase, queryOne, querySql, sql } from "./sqlite";
 import type { SearchField, SearchMatchType, SearchResult } from "./types";
 
@@ -146,6 +147,18 @@ function insertSearchRows(rows: SearchablePage[]) {
 }
 
 export function searchWorkspace(userId: string, rawQuery: string, limit = 30, mode: SearchMode = "full", scope: SearchScope = {}): SearchResult[] {
+  const results = searchIndexedPages(userId, rawQuery, limit, mode, scope);
+  if (!results.length) return results;
+  const codes = new Map(querySql(`SELECT page_id, code FROM ${pageCodeEntries} pc WHERE page_id IN (${inList(results.map(r => r.pageId))})`)
+    .map(row => [row.page_id, row.code]));
+  return results.map(result => {
+    const code = codes.get(result.pageId);
+    if (!code || (result.title !== code && !result.title.startsWith(code + " "))) return result;
+    return splitSearchPageCode(result, code, result.title.slice(code.length + 1));
+  });
+}
+
+function searchIndexedPages(userId: string, rawQuery: string, limit: number, mode: SearchMode, scope: SearchScope): SearchResult[] {
   const query = rawQuery.trim();
   const advancedScope = normalizeSearchScope(scope);
   const includeQuery = (advancedScope.includeTerms ?? []).filter((term) => !term.includes("*")).join(" ");
@@ -160,6 +173,11 @@ export function searchWorkspace(userId: string, rawQuery: string, limit = 30, mo
   if (mode === "approx") return searchApproximate(userId, searchQuery, limit, advancedScope);
 
   return mergeSearchResults(searchFast(userId, searchQuery, limit, advancedScope), searchApproximate(userId, searchQuery, limit, advancedScope)).slice(0, limit);
+}
+
+function exactPageCodeRank(query: string, scope: SearchScope) {
+  if (!/\d/.test(query) || !scope.fields?.includes("title")) return "0";
+  return `CASE WHEN f.page_id IN (SELECT pc.page_id FROM ${pageCodeEntries} pc WHERE lower(pc.code) = ${sql(query.toLowerCase())}) THEN 1 ELSE 0 END`;
 }
 
 function searchPostgres(userId: string, query: string, limit: number, scope: SearchScope): SearchResult[] {
@@ -199,7 +217,8 @@ function searchPostgres(userId: string, query: string, limit: number, scope: Sea
       f.updated_at,
       ${tokenMatchCountExpression} AS matched_token_count,
       ${titleMatchCountExpression} AS title_matched_token_count,
-      ${exactPhraseExpression} AS exact_phrase_match
+      ${exactPhraseExpression} AS exact_phrase_match,
+      ${exactPageCodeRank(query, scope)} AS exact_page_code
     FROM search_pages_fts f
     JOIN notebooks n ON n.id = f.notebook_id
     LEFT JOIN notebook_members nm ON nm.notebook_id = n.id AND nm.user_id = ${sql(userId)}
@@ -208,6 +227,7 @@ function searchPostgres(userId: string, query: string, limit: number, scope: Sea
       ${advancedCondition}
       AND (${tokenMatchCountExpression}) >= ${minimumMatchCount}
     ORDER BY
+      exact_page_code DESC,
       exact_phrase_match DESC,
       title_matched_token_count DESC,
       matched_token_count DESC,
@@ -232,7 +252,7 @@ function searchPostgres(userId: string, query: string, limit: number, scope: Sea
         ...present(row),
         updatedAt: row.updated_at,
         matchType: titleMatchedTokenCount >= minimumMatchCount ? "title" : attachmentMatchedTokenCount >= minimumMatchCount ? "attachment" : "content",
-        score: scoreFtsResult({
+        score: Number(row.exact_page_code) === 1 ? 9 : scoreFtsResult({
           query,
           tokens,
           title: row.title,
@@ -433,7 +453,8 @@ function searchExactSubstring(userId: string, query: string, limit: number, scop
       f.body,
       f.tags,
       f.attachments,
-      f.updated_at
+      f.updated_at,
+      ${exactPageCodeRank(query, scope)} AS exact_page_code
     FROM search_pages_fts f
     JOIN notebooks n ON n.id = f.notebook_id
     LEFT JOIN notebook_members nm ON nm.notebook_id = n.id AND nm.user_id = ${sql(userId)}
@@ -441,7 +462,7 @@ function searchExactSubstring(userId: string, query: string, limit: number, scop
       ${notebookCondition}
       ${advancedCondition}
       AND ${textExpression} LIKE ${sql(termCandidateLikePattern(query))} ESCAPE '\\'
-    ORDER BY datetime(f.updated_at) DESC
+    ORDER BY exact_page_code DESC, datetime(f.updated_at) DESC
     LIMIT ${Math.max(1, Math.min(limit * 10, 300))}
   `);
 
@@ -461,7 +482,7 @@ function searchExactSubstring(userId: string, query: string, limit: number, scop
         ...present(row),
         updatedAt: row.updated_at,
         matchType: titleMatch ? "title" : attachmentMatch ? "attachment" : "content",
-        score: titleMatch ? 8 : attachmentMatch ? 6 : 5,
+        score: Number(row.exact_page_code) === 1 ? 9 : titleMatch ? 8 : attachmentMatch ? 6 : 5,
       };
     })
     .sort((a, b) => b.score - a.score || Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
@@ -523,19 +544,20 @@ function getSearchablePages(whereClause = ""): SearchablePage[] {
     SELECT
       p.id AS page_id,
       p.notebook_id,
-      p.title,
+      COALESCE(pc.code || ' ', '') || ${pageSubjectSql} AS title,
       p.body,
       p.updated_at,
       n.name AS notebook_name,
       COALESCE(${tagAggregate}, '') AS tags,
       COALESCE(${attachmentAggregate}, '') AS attachments
     FROM pages p
+    LEFT JOIN ${pageCodeEntries} pc ON pc.page_id = p.id
     JOIN notebooks n ON n.id = p.notebook_id
     LEFT JOIN page_tags pt ON pt.page_id = p.id
     LEFT JOIN tags t ON t.id = pt.tag_id
     LEFT JOIN attachments a ON a.page_id = p.id
     ${whereClause}
-    GROUP BY p.id, p.notebook_id, p.title, p.body, p.updated_at, n.name
+    GROUP BY p.id, p.notebook_id, p.title, pc.code, p.body, p.updated_at, n.name
   `));
 }
 

@@ -1,11 +1,14 @@
 "use client";
 
 import { CalendarClock, CalendarPlus, Copy, FileSignature, Loader2, Lock, MoreHorizontal, MoveRight, Paperclip, Trash2 } from "lucide-react";
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
+import { PageCodeWarning } from "@/features/pages/PageCodeWarning";
 import { getPageStatusLabel, StatusDot } from "@/features/pages/PageStatus";
 import { formatDateTime } from "@/lib/dateTime";
-import { bodyToEditorText } from "@/lib/editor";
-import type { PageEntry } from "@/lib/types";
+import { legacyTitleParts } from "@/lib/pageCodeConflicts";
+import { PageReferenceContext } from "./PageReferenceContext";
+import { bodyToEditorText, pageReferenceExcerpt } from "@/lib/editor";
+import type { Notebook, PageEntry } from "@/lib/types";
 import { colorWithAlpha, normalizeColor } from "@/lib/workspaceDisplay";
 
 const PAGE_CARD_TINT_ALPHA = 0.035;
@@ -13,6 +16,7 @@ const PAGE_CARD_ACTIVE_ALPHA = 0.075;
 
 type PageCardProps = {
   page: PageEntry;
+  notebook?: Notebook;
   active?: boolean;
   contextLabel?: string;
   accentColor?: string;
@@ -30,6 +34,7 @@ type PageCardProps = {
 
 export function PageCard({
   page,
+  notebook,
   active = false,
   contextLabel,
   accentColor = "#0891b2",
@@ -48,32 +53,52 @@ export function PageCard({
   const fileLabel = fileCount ? `${fileCount} files` : "No files";
   const color = normalizeColor(accentColor);
   const finalized = Boolean(page.finalizedAt);
+  const legacy = !page.pageCode ? legacyTitleParts(notebook, page.id, page.title) : undefined;
+  const code = page.pageCode || legacy?.code;
+  const protectionIcons = <>
+    {page.lockedAt && <Lock size={13} strokeWidth={2.2} className="mr-1 inline-block align-[-1px] text-slate-500" aria-label="Locked page" />}
+    {finalized && <FileSignature size={13} strokeWidth={2.1} className="mr-1 inline-block align-[-1px] text-slate-500" aria-label="Finalized page" />}
+  </>;
   const cardStyle = pageCardStyle(color, { active, tinted });
   const visibleTags = page.tags.slice(0, 3);
-  const previewText = useMemo(() => (page.bodyLoaded ? bodyToEditorText(page.body) : page.bodyPreview) || "Empty page", [page.body, page.bodyLoaded, page.bodyPreview]);
+  const referenceLabel = useContext(PageReferenceContext);
+  const previewParts = useMemo(() => page.bodyLoaded ? pageReferenceExcerpt(page.body) : page.referenceExcerpt,
+    [page.bodyLoaded, page.body, page.referenceExcerpt]);
+  const storedPreview = useMemo(() => page.bodyLoaded ? bodyToEditorText(page.body) : page.bodyPreview,
+    [page.bodyLoaded, page.body, page.bodyPreview]);
+  const previewText = previewParts?.map(part => typeof part === "string" ? part : referenceLabel(part.id) ?? part.label).join("")
+    || storedPreview || "Empty page";
   return (
-    <div data-page-card-id={page.id} className="group relative w-full min-w-0 max-w-full overflow-visible">
-      <button
-        onClick={onClick}
-        className={`block min-w-0 w-full max-w-full overflow-hidden border p-3 pr-10 text-left ${active ? "" : "border-slate-200 bg-white hover:border-slate-400"}`}
+    <div data-page-card-id={page.id} className="group relative w-full min-w-0 max-w-full overflow-visible font-normal">
+      <div
+        className={`relative block min-w-0 w-full max-w-full overflow-hidden border p-3 pr-10 text-left ${active ? "" : "border-slate-200 bg-white hover:border-slate-400"}`}
         style={cardStyle}
       >
-        <h3 className="min-w-0 max-w-full break-words text-sm font-semibold leading-5 text-slate-900 [overflow-wrap:anywhere]">
-          {page.lockedAt ? <Lock size={13} strokeWidth={2.2} className="mr-1 inline-block align-[-1px] text-slate-500" aria-label="Locked page" /> : null}
-          {finalized ? <FileSignature size={13} strokeWidth={2.1} className="mr-1 inline-block align-[-1px] text-slate-500" aria-label="Finalized page" /> : null}
-          {page.title || "Untitled"}
+        <h3 className="flex min-w-0 max-w-full items-start gap-1 break-words text-sm font-semibold leading-5 text-slate-900 [overflow-wrap:anywhere]">
+          <button type="button" onClick={onClick} className="min-w-0 cursor-pointer text-left after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-cyan-700">
+            {!code && protectionIcons}
+            {(legacy?.subject ?? page.title) || "Untitled"}
+            {code && <span className="sr-only"> {code}</span>}
+          </button>
         </h3>
+        {code && (
+          <span className="mt-0.5 flex items-center gap-1.5 text-sm leading-5 text-slate-600">
+            <span className="min-w-0 wrap-anywhere">{code}</span>
+            <PageCodeWarning notebook={notebook} pageId={page.id} />
+            {protectionIcons}
+          </span>
+        )}
         <p className="mt-2 max-h-10 min-w-0 max-w-full overflow-hidden break-words text-sm leading-5 text-slate-500 [overflow-wrap:anywhere]">{previewText}</p>
         {(page.status || visibleTags.length > 0) ? (
           <div className="mt-3 flex flex-wrap gap-1.5">
-            {page.status ? <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-slate-300 bg-white px-2.5 text-[11px] font-medium text-slate-700"><StatusDot status={page.status} />{getPageStatusLabel(page.status)}</span> : null}
-            {visibleTags.map((tag) => <span key={tag} className="inline-flex h-6 max-w-full items-center truncate border border-slate-200 bg-slate-100 px-2 text-[11px] font-medium text-slate-600">{tag}</span>)}
-            {page.tags.length > visibleTags.length ? <span className="inline-flex h-6 items-center px-1 text-[11px] font-medium text-slate-400">+{page.tags.length - visibleTags.length} more</span> : null}
+            {page.status ? <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-slate-300 bg-white px-2.5 text-[11px] text-slate-700"><StatusDot status={page.status} />{getPageStatusLabel(page.status)}</span> : null}
+            {visibleTags.map((tag) => <span key={tag} className="inline-flex h-6 max-w-full items-center truncate border border-slate-200 bg-slate-100 px-2 text-[11px] text-slate-600">{tag}</span>)}
+            {page.tags.length > visibleTags.length ? <span className="inline-flex h-6 items-center px-1 text-[11px] text-slate-400">+{page.tags.length - visibleTags.length} more</span> : null}
           </div>
         ) : null}
         <div className="mt-3 space-y-1 text-[11px] leading-4 text-slate-500">
           {contextLabel ? (
-            <div className="truncate font-medium text-slate-600">{contextLabel}</div>
+            <div className="truncate text-slate-600">{contextLabel}</div>
           ) : null}
           <div className="flex items-center gap-1.5">
             <CalendarPlus size={12} className="shrink-0 text-slate-400" />
@@ -88,7 +113,7 @@ export function PageCard({
             <span>{fileLabel}</span>
           </div>
         </div>
-      </button>
+      </div>
       {setMenuOpen && (onDuplicate || onMove || onDelete) ? (
         <div data-transient-menu className="absolute right-2 top-2">
           <button

@@ -18,7 +18,7 @@ import {
   Trash2,
   UserCircle,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { NovoDeploymentLabel, NovoWordmark } from "@/components/NovoInstanceProvider";
 import { appBuildId, appVersion } from "@/generated/app-version";
 import { readStoredSortKey, timestampForSort, writeStoredSortKey } from "@/lib/clientSorting";
@@ -54,7 +54,7 @@ type UnifiedSidebarProps = {
   deleteProject: (project: Project) => void;
   renameNotebook: (notebook: Notebook) => void;
   deleteNotebook: (notebook: Notebook) => void;
-  updateNotebookColor: (notebook: Notebook, color: string) => void;
+  updateNotebookColor: (notebook: Notebook, color: string) => Promise<void>;
   openNotebookSettings: (notebook: Notebook) => void;
   createNewNotebook: (projectId?: string) => void;
   handleLogout: () => void;
@@ -72,6 +72,50 @@ const SIDEBAR_VERSION_TEXT =
   appBuildId && appBuildId !== "unknown" && appBuildId !== appVersion
     ? `${appVersion} · ${appBuildId}`
     : appVersion;
+
+function NotebookColorPicker({ color, onSelect }: { color: string; onSelect: (color: string) => Promise<void> }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState("");
+
+  const commitColor = useEffectEvent(async (input: HTMLInputElement) => {
+    const picked = input.value;
+    if (picked === input.defaultValue) return;
+    setError("");
+    try {
+      await onSelect(picked);
+    } catch (reason) {
+      if (input.value === picked) input.value = input.defaultValue;
+      setError(reason instanceof Error ? reason.message : "Could not save the notebook color.");
+    }
+  });
+
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    // The browser sends input during adjustments and change when it commits a color.
+    const onChange = () => { void commitColor(input); };
+    input.addEventListener("change", onChange);
+    return () => input.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    if (inputRef.current) inputRef.current.value = color;
+  }, [color]);
+
+  return (
+    <>
+      <label className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm text-slate-200 hover:bg-white/10">
+        <span className="flex min-w-0 items-center gap-2">
+          <Palette size={15} aria-hidden="true" className="shrink-0 text-slate-400" />
+          <span>Color</span>
+        </span>
+        <input ref={inputRef} type="color" defaultValue={color} title="Notebook color"
+          className="size-6 shrink-0 cursor-pointer border-0 bg-transparent p-0" />
+      </label>
+      {error && <p role="alert" className="px-3 pb-2 text-xs text-rose-300">{error}</p>}
+    </>
+  );
+}
 
 export function UnifiedSidebar({
   workspace,
@@ -174,19 +218,7 @@ export function UnifiedSidebar({
                 <span>Settings</span>
               </button>
               {canEditNotebookActions ? (
-                <label className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm text-slate-200 hover:bg-white/10">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <Palette size={15} className="shrink-0 text-slate-400" />
-                    <span>Color</span>
-                  </span>
-                  <input
-                    type="color"
-                    value={color}
-                    onChange={(event) => updateNotebookColor(notebook, event.target.value)}
-                    className="size-6 cursor-pointer border-0 bg-transparent p-0"
-                    title="Notebook color"
-                  />
-                </label>
+                <NotebookColorPicker color={color} onSelect={draft => updateNotebookColor(notebook, draft)} />
               ) : null}
               {canEditNotebookActions ? (
                 <button

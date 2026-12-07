@@ -31,6 +31,7 @@ type PageRecordManifestBase = {
     id: string;
     notebookId: string;
     title: string;
+    pageCode?: string;
     updatedAt: string;
     attachmentCount: number;
     attachmentBytes: number;
@@ -94,6 +95,7 @@ export async function buildPageRecordPackage(
       id: page.id,
       notebookId: page.notebookId,
       title: page.title,
+      ...(page.pageCode ? { pageCode: page.pageCode } : {}),
       updatedAt: page.updatedAt,
       attachmentCount: page.attachments.length,
       attachmentBytes: page.attachments.reduce((total, attachment) => total + attachment.size, 0),
@@ -145,6 +147,7 @@ function buildPageRecord(page: PageEntry, notebook: RecordNotebook) {
       id: page.id,
       notebookId: page.notebookId,
       title: page.title,
+      ...(page.pageCode ? { pageCode: page.pageCode } : {}),
       status: page.status,
       owner: {
         id: page.ownerId,

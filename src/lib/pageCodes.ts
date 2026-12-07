@@ -374,10 +374,11 @@ export function pageCodeIssue(notebookId: string, sourceId?: string): Issue | nu
     nested: nextRevisionSource(row, format, rows) };
 }
 
-export function guardIssueSql(notebookId: string, issue: Issue | null) {
+export function guardIssueSql(notebookId: string, issue: Issue | null, usesLegacyTitle = false) {
   const scope = `notebook_id = ${sql(notebookId)}`;
-  const active = `SELECT 1 FROM page_code_series WHERE ${scope} AND is_default = 1`;
-  if (!issue) return guardSql(`NOT EXISTS (${active})`);
+  const series = `SELECT 1 FROM page_code_series WHERE ${scope}`;
+  const active = `${series} AND is_default = 1`;
+  if (!issue) return guardSql(`NOT EXISTS (${usesLegacyTitle ? series : active})`);
   const validSeries = `EXISTS (${active} AND id = ${sql(issue.seriesId)})`;
   const validSource = issue.sourceId ? `AND EXISTS (SELECT 1 FROM pages WHERE id = ${sql(issue.sourceId)} AND ${scope}
     ${issue.sourceTitle !== undefined ? `AND title = ${sql(issue.sourceTitle)} AND NOT EXISTS (SELECT 1 FROM ${pageCodeEntries} pc WHERE pc.page_id=${sql(issue.sourceId)})` : ""}

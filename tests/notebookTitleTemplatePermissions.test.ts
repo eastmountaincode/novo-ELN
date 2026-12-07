@@ -76,6 +76,26 @@ describe("notebook title template permissions", () => {
     });
   });
 
+  it("uses a separate page code after switching and never reapplies the old title template", async () => {
+    const store = await import("../src/lib/store");
+    expect((await patchAs("editor")).status).toBe(200);
+    const oldPage = store.createPage("editor", notebookId);
+    expect(store.getPage("editor", oldPage).title).toBe("Experiment-1");
+
+    store.updateNotebookPageCodes("editor", notebookId, { prefix: "Experiment-", suffix: "" });
+    expect(store.getPage("editor", store.createPage("editor", notebookId))).toMatchObject({
+      title: "Untitled", pageCode: "Experiment-2",
+    });
+    store.updateNotebookPageCodes("editor", notebookId, null);
+    const plainPage = store.getPage("editor", store.createPage("editor", notebookId));
+    expect(plainPage.title).toBe("Untitled");
+    expect(plainPage.pageCode).toBeUndefined();
+    expect(store.getPage("editor", oldPage).title).toBe("Experiment-1");
+    expect(store.getWorkspace("editor").notebooks.find(notebook => notebook.id === notebookId)).toMatchObject({
+      pageTitleTemplate: "Experiment-{number}", pageTitleTemplateEnabled: false,
+    });
+  });
+
   it("rejects unauthenticated changes", async () => {
     expect((await patchAs(null)).status).toBe(401);
   });

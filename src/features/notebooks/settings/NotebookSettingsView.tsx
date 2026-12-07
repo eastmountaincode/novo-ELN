@@ -7,7 +7,6 @@ import { NotebookMemberRemovalModal } from "@/features/notebooks/settings/Notebo
 import { NotebookOverviewGroup } from "@/features/notebooks/settings/NotebookOverviewGroup";
 import { NotebookShareForm } from "@/features/notebooks/settings/NotebookShareForm";
 import { NotebookPageCodes } from "@/features/notebooks/settings/NotebookPageCodes";
-import { NotebookTitleTemplateSettings } from "@/features/notebooks/settings/NotebookTitleTemplateSettings";
 import { formatDateTime } from "@/lib/dateTime";
 import { formatBytes } from "@/lib/formatBytes";
 import type { AccessRole, AppUser, Notebook, ShareMember } from "@/lib/types";
@@ -173,15 +172,6 @@ export function NotebookSettingsView({
           <div className="max-w-2xl space-y-6">
             <NotebookPageCodes key={JSON.stringify([notebook.id, pageCodePrefix])} notebookId={notebook.id}
               savedPrefix={pageCodePrefix} canEdit={canEdit} onChanged={onChanged} />
-            {!pageCodePrefix && <NotebookTitleTemplateSettings
-              key={JSON.stringify([notebook.id, notebook.pageTitleTemplate, notebook.pageTitleTemplateEnabled])}
-              notebookId={notebook.id}
-              savedValue={notebook.pageTitleTemplate ?? ""}
-              savedEnabled={Boolean(notebook.pageTitleTemplateEnabled)}
-              notebookColor={notebook.color}
-              canEdit={canEdit}
-              onChanged={onChanged}
-            />}
 
             {canEdit || canManage ? (
               <section className="border border-slate-200 bg-white p-4">

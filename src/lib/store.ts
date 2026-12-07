@@ -1890,13 +1890,14 @@ export function getWorkspace(userId: string): Workspace {
 
   const notebooks: Notebook[] = notebookRows.map((notebook) => {
     const pageTitleTemplate = String(notebook.page_title_template ?? "");
+    const codeSeries = (seriesByNotebook[notebook.id] ?? []).map(toCodeSeries);
     return {
       id: notebook.id,
       name: notebook.name,
       color: normalizeNotebookColor(notebook.color),
-      codeSeries: (seriesByNotebook[notebook.id] ?? []).map(toCodeSeries),
+      codeSeries,
       pageTitleTemplate,
-      pageTitleTemplateEnabled: databaseBoolean(notebook.page_title_template_enabled) && pageTitleTemplate.trim().length > 0,
+      pageTitleTemplateEnabled: !codeSeries.length && databaseBoolean(notebook.page_title_template_enabled) && pageTitleTemplate.trim().length > 0,
       ownerId: notebook.owner_id,
       createdAt: notebook.created_at,
       updatedAt: notebook.updated_at,
@@ -2589,7 +2590,7 @@ export function createPage(userId: string, notebookId: string, sourceId?: string
   execSql(`
     BEGIN IMMEDIATE;
     ${lockCodeNotebookSql(notebookId)}
-    ${guardIssueSql(notebookId, issue)}
+    ${guardIssueSql(notebookId, issue, title !== "Untitled")}
     INSERT INTO pages (id, notebook_id, title, body, status, owner_id)
     VALUES (${sql(pageId)}, ${sql(notebookId)}, ${sql(title)}, ${sql(initialBody)}, '', ${sql(userId)});
     ${issuePageCodeSql(pageId, issue)}
@@ -3869,12 +3870,14 @@ function uniquePageTitle(baseTitle: string, existingTitles: Set<string>) {
 }
 
 function suggestPageTitle(notebookId: string) {
-  const row = queryOne(`SELECT page_title_template, COALESCE(page_title_template_enabled, 0) AS page_title_template_enabled FROM notebooks WHERE id = ${sql(notebookId)} LIMIT 1`);
-  const titles = querySql(`SELECT title FROM pages WHERE notebook_id = ${sql(notebookId)}`).map((page) => String(page.title ?? ""));
-  const existingTitles = new Set(titles.map((title) => title.toLowerCase()));
-  if (!databaseBoolean(row?.page_title_template_enabled)) return "Untitled";
+  const book = sql(notebookId);
+  // Saving a page code prefix supersedes the title template, even if page codes are later turned off.
+  const row = queryOne(`SELECT page_title_template FROM notebooks WHERE id = ${book} AND page_title_template_enabled = 1
+    AND NOT EXISTS (SELECT 1 FROM page_code_series WHERE notebook_id = ${book})`);
   const template = normalizePageTitleTemplate(String(row?.page_title_template ?? ""));
   if (!template) return "Untitled";
+  const titles = querySql(`SELECT title FROM pages WHERE notebook_id = ${book}`).map((page) => String(page.title ?? ""));
+  const existingTitles = new Set(titles.map((title) => title.toLowerCase()));
   const regex = pageTitleTemplateRegex(template);
   let maxNumber = 0;
   for (const title of titles) {

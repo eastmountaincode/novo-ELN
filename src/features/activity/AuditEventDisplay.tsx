@@ -27,7 +27,7 @@ type RetainedComment = {
 
 function isPageCodeMigrationEntry(event: AuditEvent) {
   return !event.actorUserId && Boolean(event.metadata?.migrationPreviewSHA256)
-    && (event.action === "page.code.assigned" || event.action === "notebook.page_codes.updated");
+    && (event.action === "page.code.assigned" || event.action === "page.code.legacy_assigned" || event.action === "notebook.page_codes.updated");
 }
 
 export function auditActorName(event: AuditEvent) {
@@ -46,7 +46,7 @@ export function adminActivitySummary(event: AuditEvent) {
 }
 
 export function AdminActivityContext({ event }: { event: AuditEvent }) {
-  if (event.action === "system.page_codes.migrated" || event.action === "system.pages.bulk_locked") {
+  if (event.action === "system.page_codes.migrated" || event.action === "system.page_codes.legacy_assigned" || event.action === "system.pages.bulk_locked") {
     const pages = Number(event.metadata.pageCount);
     const notebooks = Number(event.metadata.notebookCount);
     return <>{pages.toLocaleString("en-US")} {pages === 1 ? "page" : "pages"} across {notebooks.toLocaleString("en-US")} {notebooks === 1 ? "notebook" : "notebooks"}</>;

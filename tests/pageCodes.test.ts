@@ -453,3 +453,34 @@ it("preserves Unicode subjects and indexes the split once, including when a reti
   expect(store.applyNotebookPageCodes("editor","book",seriesId)).toBe(0);
   expect(store.getPage("viewer","retired").title).toBe("🧪-7B Another");
 });
+
+it("keeps legacy page codes searchable and editable outside the experiment sequence", async () => {
+  const store = await import("../src/lib/store");
+  const { execSql } = await import("../src/lib/sqlite");
+  const { suggestPageReferences } = await import("../src/lib/pageReferences");
+  const { updateSearchIndexForPage, searchWorkspace } = await import("../src/lib/search");
+  const { sortNotebookPages } = await import("../src/features/pages/pageSorting");
+  store.updateNotebookPageCodes("owner", "book", format);
+  const book = () => store.getWorkspace("viewer").notebooks.find(n => n.id === "book")!;
+  const series = book().codeSeries![0];
+  for (const [index, id] of ["old1", "old2"].entries()) {
+    execSql(`INSERT INTO pages(id, notebook_id, title, owner_id) VALUES ('${id}','book','Archive','owner');
+      INSERT INTO legacy_page_codes(page_id, issuing_notebook_id, series_id, legacy_number) VALUES ('${id}','book','${series.id}',${index+1});`);
+    updateSearchIndexForPage(id);
+  }
+  expect(store.getPage("viewer", "old1")).toMatchObject({ pageCode: "Run-L1", codeNumber: 0 });
+  expect(suggestPageReferences("viewer", "Run-L1")[0].id).toBe("old1");
+  expect(searchWorkspace("viewer", "Run-L1").some(row => row.pageId === "old1")).toBe(true);
+  const next = store.createPage("editor", "book", "old1");
+  expect(store.getPage("viewer", next)).toMatchObject({ pageCode: "Run-24", followUpToId: "old1" });
+  expect(sortNotebookPages(book().pages, "pageCode", book()).map(p => p.id).indexOf(next))
+    .toBeLessThan(sortNotebookPages(book().pages, "pageCode", book()).map(p => p.id).indexOf("old1"));
+  expect(() => store.updatePageCode("editor", "old1", "Run-L1", "L2")).toThrow(/already in use/);
+  expect(store.updatePageCode("editor", "old1", "Run-L1", "L9").pageCode).toBe("Run-L9");
+  store.updateNotebookPageCodes("owner", "book", { prefix: "New-", suffix: "" });
+  expect(store.getPage("viewer", "old1").pageCode).toBe("New-L9");
+  expect(suggestPageReferences("viewer", "New-L9")[0].id).toBe("old1");
+  expect(store.updatePageCode("editor", "old1", "New-L9", "6A1").pageCode).toBe("New-6A1");
+  expect(store.updatePageCode("editor", "old1", "New-L9", "6A1").pageCode).toBe("New-6A1");
+  expect(store.getPage("viewer", store.createPage("editor", "book")).pageCode).toBe("New-25");
+});

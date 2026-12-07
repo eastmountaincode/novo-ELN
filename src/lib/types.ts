@@ -267,6 +267,7 @@ export type AdminAppSettings = {
 export type PageEntry = {
   pageCode?: string;
   codeSeriesId?: string;
+  /** Zero identifies a legacy page code outside the notebook’s experiment sequence. */
   codeNumber?: number;
   followUpToId?: string;
   id: string;

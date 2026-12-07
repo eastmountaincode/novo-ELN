@@ -41,7 +41,7 @@ export function PageCodeField({ code, number, format, suggestedCode, onSave }: P
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!draft || saving) return;
-    const position = parseNumberedPageCode(draft.value, number);
+    const position = parseNumberedPageCode(draft.value, number, Boolean(code) && number === 0);
     if (!position) {
       setError(invalidPageCodeMessage);
       input.current?.focus();

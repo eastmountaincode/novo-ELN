@@ -536,7 +536,7 @@ export function EditorPane({
                 />
               </div>
               {(displayCode || canAssignPageCode) && <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-slate-600">
-                {page.pageCode && canSetPageCode && codeSeries && page.codeNumber
+                {page.pageCode && canSetPageCode && codeSeries && page.codeNumber !== undefined
                   ? <PageCodeField code={page.pageCode} format={codeSeries} number={page.codeNumber} onSave={savePageCode} />
                   : canAssignPageCode
                     ? <PageCodeField code="" format={canAssignPageCode} number={0} suggestedCode={suggestedCode} onSave={savePageCode} />

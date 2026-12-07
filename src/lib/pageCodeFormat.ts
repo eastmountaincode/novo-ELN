@@ -46,8 +46,7 @@ export function inspectLegacyCodes(pages: readonly LegacyPage[], format: PageCod
   const rows: LegacyCodeRow[] = [];
   let highest = 0;
   const families = new Map<number, number>();
-  const counts = new Map<string, number>();
-  const partCounts = new Map<string, number>();
+  const slotCounts = new Map<string, number>();
   const issuedLabels = new Set(pages.flatMap(page => page.pageCode ? [page.pageCode.toLowerCase()] : []));
   const issuedSlots = new Set<string>();
   if (format.prefix) {
@@ -70,17 +69,19 @@ export function inspectLegacyCodes(pages: readonly LegacyPage[], format: PageCod
       const letters = (match?.[2] ?? "").toUpperCase();
       const part = letters.length > 3 ? 1 : letterOrdinal(letters);
       const revision = match?.[3] ? positiveOrdinal(match[3]) : 0;
-      const token = start[0];
-      const subject = title.slice(token.length).replace(/^[\s:–—-]+/, "");
-      const issue = !match || start[1] !== String(number) || letters.length > 3 || /^\s*[-–—]\s*\d/.test(title.slice(token.length))
+      const tail = title.slice(start[0].length);
+      const dashedNumber = tail.match(/^\s*[-–—]\s*\d+/)?.[0];
+      const issue = !match || start[1] !== String(number) || letters.length > 3 || dashedNumber
         ? "Check format" : revision === null ? "Check suffix" : "";
+      // Show the whole unrecognized label in the preview, including forms like 4+5 and 43-2.
+      const unparsed = !match ? tail.match(/^[^\s:;.,(/_–—-]+/)?.[0] : "";
+      const token = start[0] + (dashedNumber ?? unparsed ?? "");
+      const subject = title.slice(token.length).replace(/^[\s:–—-]+/, "");
       highest = Math.max(highest, number);
       families.set(number, Math.max(part, families.get(number) ?? 1));
-      const code = token.toLowerCase();
-      counts.set(code, (counts.get(code) ?? 0) + 1);
       if (!issue && revision !== null) {
         const slot = pageCodeSlot(number, part, revision);
-        partCounts.set(slot, (partCounts.get(slot) ?? 0) + 1);
+        slotCounts.set(slot, (slotCounts.get(slot) ?? 0) + 1);
       }
       const protectedReason = page.finalizedAt ? "Finalized page" : page.lockedAt ? "Locked page" : "";
       rows.push({ id: page.id, title: page.title, number, part, revision: issue ? 0 : revision ?? 0, code: token, subject, issue, protectedReason });
@@ -91,7 +92,7 @@ export function inspectLegacyCodes(pages: readonly LegacyPage[], format: PageCod
     const key = row.code.toLowerCase();
     const slot = pageCodeSlot(row.number, row.part, row.revision);
     if (issuedLabels.has(key) || issuedSlots.has(slot)) row.issue = "Page code already assigned";
-    else if ((counts.get(key) ?? 0) > 1 || (partCounts.get(slot) ?? 0) > 1) row.issue = "Duplicate page code";
+    else if ((slotCounts.get(slot) ?? 0) > 1) row.issue = "Duplicate page code";
   }
   return { rows, families, highest };
 }

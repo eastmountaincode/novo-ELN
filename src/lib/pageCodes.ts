@@ -287,8 +287,8 @@ export function editIssuedPageCode(userId: string, pageId: string, expectedCode:
       ((pc.issuing_notebook_id=${book} OR assigned.notebook_id=${book}) AND lower(pc.code)=lower(${label}))
       OR (pc.series_id=${series} AND pc.number=${next.number} AND pc.part=${next.part} AND pc.revision=${next.revision})) LIMIT 1`);
   const legacy = inspectLegacyCodes(legacyPages(current.notebook_id), format);
-  if (reserved || legacy.rows.some(row => row.code.toLowerCase() === next.code.toLowerCase()
-      || (row.number === next.number && row.part === next.part && row.revision === next.revision && row.issue !== "Check suffix"))) {
+  if (reserved || legacy.rows.some(row => row.issue !== "Check format" && row.issue !== "Check suffix"
+      && row.number === next.number && row.part === next.part && row.revision === next.revision)) {
     throw new PageCodeEditError(unavailable, 409);
   }
 

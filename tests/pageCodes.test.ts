@@ -61,8 +61,10 @@ it("accepts the full code, number and part, or just a part within the notebook's
   const withSuffix = inspectLegacyCodes([{ id: "p", title: "test-23B2A: Measurements" }], { prefix: "test-", suffix: "A" });
   expect(withSuffix.rows[0]).toMatchObject({ code: "test-23B2A", part: 2, revision: 2, subject: "Measurements", issue: "" });
   for (const title of ["Run-4+5", "Run-43-2", "Run-94*", "Run-22D2B"]) {
-    expect(inspectLegacyCodes([{ id: "p", title }], format).rows[0].issue).toBe("Check format");
+    expect(inspectLegacyCodes([{ id: "p", title }], format).rows[0]).toMatchObject({ code: title, issue: "Check format" });
   }
+  const ambiguous = [{ id: "one", title: "Run-43 First" }, { id: "two", title: "Run-43-2 Second" }];
+  expect(inspectLegacyCodes(ambiguous, format).rows.map(row => row.issue)).toEqual(["", "Check format"]);
   for (const input of ["", "0B", "023B", "2147483647", "Other-23B", "23 three", "B02", "B0", "B2C", "B2147483647"]) {
     expect(parsePageCodeEdit(input, series, 23)).toBeNull();
   }
@@ -301,6 +303,20 @@ it("preserves numbered revisions, flags only true duplicates, and advances each 
   expect(pageCodeConflict(book(), "other-second")).toBeUndefined();
   expect(searchWorkspace("viewer", "Run-22G2").find(hit => hit.pageId === "compound")?.pageCode).toBe("Run-22G2");
   expect(follow("compound").pageCode).toBe("Run-22G3");
+});
+
+it("leaves an ambiguous dash-number title intact without claiming the shorter page code", async () => {
+  const store = await import("../src/lib/store");
+  const { execSql } = await import("../src/lib/sqlite");
+  execSql("INSERT INTO pages(id,notebook_id,title,owner_id) VALUES ('dashed','book','Run-43-2 Sample','owner')");
+  store.updateNotebookPageCodes("owner", "book", format);
+  const page = store.createPage("editor", "book");
+  expect(store.updatePageCode("editor", page, "Run-44", "43").pageCode).toBe("Run-43");
+  const book = store.getWorkspace("viewer").notebooks.find(n => n.id === "book")!;
+  expect(pageCodeConflict(book, page)).toBeUndefined();
+  store.applyNotebookPageCodes("editor", "book", book.codeSeries![0].id);
+  expect(store.getPage("viewer", "dashed")).toMatchObject({ title: "Run-43-2 Sample" });
+  expect(store.getPage("viewer", "dashed").pageCode).toBeUndefined();
 });
 
 it("preserves Unicode subjects and indexes the split once, including when a retired code is typed in another legacy title", async () => {

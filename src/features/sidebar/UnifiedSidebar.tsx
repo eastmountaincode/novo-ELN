@@ -18,7 +18,7 @@ import {
   Trash2,
   UserCircle,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { NovoDeploymentLabel, NovoWordmark } from "@/components/NovoInstanceProvider";
 import { appBuildId, appVersion } from "@/generated/app-version";
 import { readStoredSortKey, timestampForSort, writeStoredSortKey } from "@/lib/clientSorting";
@@ -73,79 +73,47 @@ const SIDEBAR_VERSION_TEXT =
     ? `${appVersion} · ${appBuildId}`
     : appVersion;
 
-const NOTEBOOK_COLORS = [
-  { name: "Slate", value: "#64748b" },
-  { name: "Red", value: "#dc2626" },
-  { name: "Orange", value: "#ea580c" },
-  { name: "Amber", value: "#d97706" },
-  { name: "Yellow", value: "#ca8a04" },
-  { name: "Lime", value: "#65a30d" },
-  { name: "Green", value: "#16a34a" },
-  { name: "Teal", value: "#0d9488" },
-  { name: "Cyan", value: "#0891b2" },
-  { name: "Blue", value: "#2563eb" },
-  { name: "Indigo", value: "#4f46e5" },
-  { name: "Violet", value: "#7c3aed" },
-  { name: "Purple", value: "#9333ea" },
-  { name: "Pink", value: "#db2777" },
-  { name: "Rose", value: "#e11d48" },
-];
-
 function NotebookColorPicker({ color, onSelect }: { color: string; onSelect: (color: string) => Promise<void> }) {
-  const paletteId = useId();
-  const [open, setOpen] = useState(false);
-  const [hexDraft, setHexDraft] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
 
-  function selectColor(value: string) {
-    setHexDraft(null);
+  const commitColor = useEffectEvent(async (input: HTMLInputElement) => {
+    const picked = input.value;
+    if (picked === input.defaultValue) return;
     setError("");
-    void onSelect(value).catch(reason => {
+    try {
+      await onSelect(picked);
+    } catch (reason) {
+      if (input.value === picked) input.value = input.defaultValue;
       setError(reason instanceof Error ? reason.message : "Could not save the notebook color.");
-    });
-  }
+    }
+  });
 
-  function changeHex(value: string) {
-    const hex = /^#?([0-9a-f]{6})$/i.exec(value)?.[1];
-    if (hex) selectColor("#" + hex.toLowerCase());
-    else setHexDraft(value);
-  }
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    // The browser sends input during adjustments and change when it commits a color.
+    const onChange = () => { void commitColor(input); };
+    input.addEventListener("change", onChange);
+    return () => input.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    if (inputRef.current) inputRef.current.value = color;
+  }, [color]);
 
   return (
-    <div>
-      <button type="button" aria-expanded={open} aria-controls={paletteId} onClick={() => setOpen(value => !value)}
-        className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-slate-200 hover:bg-white/10">
+    <>
+      <label className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm text-slate-200 hover:bg-white/10">
         <span className="flex min-w-0 items-center gap-2">
           <Palette size={15} aria-hidden="true" className="shrink-0 text-slate-400" />
           <span>Color</span>
         </span>
-        <span className="size-4 shrink-0 rounded-sm border border-white/70 forced-color-adjust-none" style={{ backgroundColor: color }} />
-      </button>
-      <div id={paletteId} hidden={!open} className="space-y-2 px-3 pb-2">
-        <div role="group" aria-label="Notebook colors" className="grid grid-cols-5 gap-1">
-          {NOTEBOOK_COLORS.map(option => {
-            const selected = color === option.value;
-            return (
-              <button key={option.value} type="button" aria-label={option.name} aria-pressed={selected} title={option.name}
-                onClick={() => selectColor(option.value)}
-                className="grid size-6 place-items-center rounded-sm border border-white/70 forced-color-adjust-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white"
-                style={{ backgroundColor: option.value }}>
-                {selected && <span className="grid size-4 place-items-center rounded-full bg-slate-950 text-white">
-                  <Check size={11} aria-hidden="true" />
-                </span>}
-              </button>
-            );
-          })}
-        </div>
-        <label className="flex items-center gap-2 text-xs text-slate-300">
-          <span>Hex</span>
-          <input value={hexDraft ?? color} onChange={event => changeHex(event.currentTarget.value)} maxLength={7}
-            autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
-            className="h-7 min-w-0 flex-1 border border-white/40 bg-slate-950 px-2 font-mono text-slate-100" />
-        </label>
-      </div>
+        <input ref={inputRef} type="color" defaultValue={color} title="Notebook color"
+          className="size-6 shrink-0 cursor-pointer border-0 bg-transparent p-0" />
+      </label>
       {error && <p role="alert" className="px-3 pb-2 text-xs text-rose-300">{error}</p>}
-    </div>
+    </>
   );
 }
 

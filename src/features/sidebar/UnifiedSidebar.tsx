@@ -18,7 +18,7 @@ import {
   Trash2,
   UserCircle,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { NovoDeploymentLabel, NovoWordmark } from "@/components/NovoInstanceProvider";
 import { appBuildId, appVersion } from "@/generated/app-version";
 import { readStoredSortKey, timestampForSort, writeStoredSortKey } from "@/lib/clientSorting";
@@ -73,49 +73,93 @@ const SIDEBAR_VERSION_TEXT =
     ? `${appVersion} · ${appBuildId}`
     : appVersion;
 
-function NotebookColorPicker({ color, onApply }: { color: string; onApply: (color: string) => Promise<void> }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+function NotebookColorPicker({ color, onSelect }: { color: string; onSelect: (color: string) => Promise<void> }) {
+  const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
-  const canApply = draft !== null && draft !== color;
 
-  async function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!canApply || saving) return;
-    setSaving(true);
+  const saveColor = useEffectEvent(async (input: HTMLInputElement) => {
+    const picked = input.value;
+    if (input.disabled || picked === input.defaultValue) return;
+    input.disabled = true;
     setError("");
     try {
-      await onApply(draft);
-      setDraft(null);
+      await onSelect(picked);
     } catch (reason) {
+      input.value = input.defaultValue;
       setError(reason instanceof Error ? reason.message : "Could not save the notebook color.");
     } finally {
-      setSaving(false);
+      input.disabled = false;
     }
-  }
+  });
+
+  useEffect(() => {
+    const control = inputRef.current;
+    if (!control) return;
+    const input = control;
+    const label = input.closest("label");
+    const supportsOpenPicker = window.CSS?.supports("selector(input:open)");
+    const listeners = new AbortController();
+    let edited = false;
+    let closeCheck: number | undefined;
+
+    function stopCloseCheck() {
+      window.clearTimeout(closeCheck);
+      closeCheck = undefined;
+    }
+    function finish() {
+      stopCloseCheck();
+      if (!edited) return;
+      edited = false;
+      void saveColor(input);
+    }
+    function checkWhenClosed() {
+      // Some browsers report native changes throughout an open color picker.
+      if (input.matches(":open")) closeCheck = window.setTimeout(checkWhenClosed, 60);
+      else finish();
+    }
+    function recordDraft() {
+      edited = true;
+    }
+    function onNativeChange() {
+      recordDraft();
+      if (supportsOpenPicker && closeCheck === undefined) checkWhenClosed();
+    }
+    function leavePicker(event: Event) {
+      // Capture the chosen value before clicking elsewhere unmounts the notebook menu.
+      // This also handles browsers that can't report whether the picker is open.
+      if (event.target instanceof Node && !label?.contains(event.target)) finish();
+    }
+    function cancel(event: KeyboardEvent) {
+      if (event.key !== "Escape" || !edited) return;
+      edited = false;
+      stopCloseCheck();
+      input.value = input.defaultValue;
+    }
+
+    const { signal } = listeners;
+    input.addEventListener("input", recordDraft, { signal });
+    input.addEventListener("change", onNativeChange, { signal });
+    document.addEventListener("pointerdown", leavePicker, { capture: true, signal });
+    document.addEventListener("focusin", leavePicker, { capture: true, signal });
+    document.addEventListener("keydown", cancel, { capture: true, signal });
+    return () => {
+      listeners.abort();
+      stopCloseCheck();
+    };
+  }, []);
 
   return (
-    <form onSubmit={apply} aria-busy={saving}>
-      <div className="flex items-center gap-2 px-3 py-2 text-sm text-slate-200">
-        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+    <>
+      <label className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm text-slate-200 hover:bg-white/10">
+        <span className="flex min-w-0 items-center gap-2">
           <Palette size={15} aria-hidden="true" className="shrink-0 text-slate-400" />
           <span>Color</span>
-          <input
-            type="color"
-            value={draft ?? color}
-            disabled={saving}
-            onChange={event => { setDraft(event.currentTarget.value); setError(""); }}
-            className="ml-auto size-6 shrink-0 cursor-pointer border-0 bg-transparent p-0"
-            title="Notebook color"
-          />
-        </label>
-        <button type="submit" aria-label="Apply notebook color" disabled={saving || !canApply}
-          className="h-6 border border-white/20 px-1.5 text-xs hover:bg-white/10 disabled:opacity-50">
-          Apply
-        </button>
-      </div>
+        </span>
+        <input ref={inputRef} type="color" defaultValue={color} title="Notebook color"
+          className="size-6 shrink-0 cursor-pointer border-0 bg-transparent p-0" />
+      </label>
       {error && <p role="alert" className="px-3 pb-2 text-xs text-rose-300">{error}</p>}
-    </form>
+    </>
   );
 }
 
@@ -220,7 +264,7 @@ export function UnifiedSidebar({
                 <span>Settings</span>
               </button>
               {canEditNotebookActions ? (
-                <NotebookColorPicker color={color} onApply={draft => updateNotebookColor(notebook, draft)} />
+                <NotebookColorPicker color={color} onSelect={draft => updateNotebookColor(notebook, draft)} />
               ) : null}
               {canEditNotebookActions ? (
                 <button

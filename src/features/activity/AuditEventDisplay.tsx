@@ -46,7 +46,7 @@ export function adminActivitySummary(event: AuditEvent) {
 }
 
 export function AdminActivityContext({ event }: { event: AuditEvent }) {
-  if (event.action === "system.page_codes.migrated") {
+  if (event.action === "system.page_codes.migrated" || event.action === "system.pages.bulk_locked") {
     const pages = Number(event.metadata.pageCount);
     const notebooks = Number(event.metadata.notebookCount);
     return <>{pages.toLocaleString("en-US")} {pages === 1 ? "page" : "pages"} across {notebooks.toLocaleString("en-US")} {notebooks === 1 ? "notebook" : "notebooks"}</>;

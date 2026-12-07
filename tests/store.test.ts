@@ -58,6 +58,35 @@ describe("store", () => {
     expect(getPageActivityEvents(admin.id, page.id).events.map(e => e.id)).toEqual(expect.arrayContaining(["m1", "m3", "manual"]));
   });
 
+  it("groups only marked bulk locks in global Activity and retains every page lock in note history", async () => {
+    const { getAdminActivityEvents, getPageActivityEvents, getWorkspace, createPage } = await import("../src/lib/store");
+    const { execSql, sql } = await import("../src/lib/sqlite");
+    const admin = await createTestAdmin();
+    const book = getWorkspace(admin.id).notebooks[0];
+    const first = book.pages[0].id;
+    const second = createPage(admin.id, book.id);
+    const before = getAdminActivityEvents(admin.id).total;
+    const metadata = JSON.stringify({ operationId: "nov-lock", source: "authorized administrative bulk lock" });
+    const rows = [
+      ["lock-a", first, "page.locked", metadata], ["lock-b", second, "page.locked", metadata],
+      ["individual", first, "page.locked", "{}"], ["unlock", first, "page.unlocked", metadata],
+      ["other-source", first, "page.locked", JSON.stringify({ operationId: "nov-lock", source: "other" })],
+    ];
+    for (const [id, page, action, meta] of rows) {
+      execSql(`INSERT INTO audit_events(id, entity_type, entity_id, page_id, notebook_id, actor_user_id, action, summary, metadata_json, created_at, updated_at)
+        VALUES (${sql(id)}, 'page', ${sql(page)}, ${sql(page)}, ${sql(book.id)}, ${sql(admin.id)}, ${sql(action)}, 'changed lock', ${sql(meta)}, '2099-01-01', '2099-01-01')`);
+    }
+    const feed = getAdminActivityEvents(admin.id, { limit: 4 });
+    expect(feed.total).toBe(before + 4);
+    expect(feed.events.map(e => e.id).sort()).toEqual(["bulk-lock:nov-lock", "individual", "other-source", "unlock"]);
+    expect(feed.events.find(e => e.action === "system.pages.bulk_locked")).toMatchObject({
+      actorUserId: admin.id, actorFirstName: "Test", metadata: { pageCount: 2, notebookCount: 1 },
+    });
+    for (const [id, page] of rows.slice(0, 2)) {
+      expect(getPageActivityEvents(admin.id, page).events).toContainEqual(expect.objectContaining({ id, action: "page.locked" }));
+    }
+  });
+
   it("preserves a single-column empty string row from query output", async () => {
     const { querySql } = await import("../src/lib/sqlite");
 

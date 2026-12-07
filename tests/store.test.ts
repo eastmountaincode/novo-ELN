@@ -33,6 +33,31 @@ describe("store", () => {
     expect(workspace.notebooks[0].pages.length).toBeGreaterThan(0);
   });
 
+  it("groups marked page code migrations before pagination and keeps each page's audit history", async () => {
+    const { getAdminActivityEvents, getPageActivityEvents, getWorkspace } = await import("../src/lib/store");
+    const { execSql, sql } = await import("../src/lib/sqlite");
+    const admin = await createTestAdmin();
+    const before = getAdminActivityEvents(admin.id).total;
+    const book = getWorkspace(admin.id).notebooks[0];
+    const page = book.pages[0];
+    const batch = sql(JSON.stringify({ migrationPreviewSHA256: "first" }));
+    const second = sql(JSON.stringify({ migrationPreviewSHA256: "second" }));
+    execSql(`
+      INSERT INTO audit_events(id, entity_type, entity_id, page_id, notebook_id, actor_user_id, action, summary, metadata_json, created_at, updated_at) VALUES
+        ('m1', 'page', ${sql(page.id)}, ${sql(page.id)}, ${sql(book.id)}, NULL, 'page.code.assigned', 'assigned', ${batch}, '2099-01-01', '2099-01-01'),
+        ('m2', 'notebook', ${sql(book.id)}, NULL, ${sql(book.id)}, NULL, 'notebook.page_codes.updated', 'configured', ${batch}, '2099-01-01', '2099-01-01'),
+        ('m3', 'page', ${sql(page.id)}, ${sql(page.id)}, ${sql(book.id)}, NULL, 'page.code.assigned', 'assigned', ${second}, '2099-01-03', '2099-01-03'),
+        ('manual', 'page', ${sql(page.id)}, ${sql(page.id)}, ${sql(book.id)}, ${sql(admin.id)}, 'page.code.assigned', 'edited', '{}', '2099-01-02', '2099-01-02');
+    `);
+    const first = getAdminActivityEvents(admin.id, { limit: 2 });
+    expect(first.total).toBe(before + 3);
+    expect(first.events.map(e => e.id)).toEqual(["page-code-migration:second", "manual"]);
+    const next = getAdminActivityEvents(admin.id, { offset: 2, limit: 1 });
+    expect(next.events[0]).toMatchObject({ id: "page-code-migration:first", entityType: "system", metadata: { pageCount: 1, notebookCount: 1 } });
+    expect(getAdminActivityEvents(admin.id, { offset: first.total })).toMatchObject({ total: first.total, events: [], hasMore: false });
+    expect(getPageActivityEvents(admin.id, page.id).events.map(e => e.id)).toEqual(expect.arrayContaining(["m1", "m3", "manual"]));
+  });
+
   it("preserves a single-column empty string row from query output", async () => {
     const { querySql } = await import("../src/lib/sqlite");
 

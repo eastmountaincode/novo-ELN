@@ -25,7 +25,13 @@ type RetainedComment = {
   body: string;
 };
 
+function isPageCodeMigrationEntry(event: AuditEvent) {
+  return !event.actorUserId && Boolean(event.metadata?.migrationPreviewSHA256)
+    && (event.action === "page.code.assigned" || event.action === "notebook.page_codes.updated");
+}
+
 export function auditActorName(event: AuditEvent) {
+  if (isPageCodeMigrationEntry(event)) return "Novo";
   const firstName = event.actorFirstName.trim();
   const lastInitial = event.actorLastName.trim()[0];
   if (firstName && lastInitial) return `${firstName} ${lastInitial.toUpperCase()}.`;
@@ -40,6 +46,11 @@ export function adminActivitySummary(event: AuditEvent) {
 }
 
 export function AdminActivityContext({ event }: { event: AuditEvent }) {
+  if (event.action === "system.page_codes.migrated") {
+    const pages = Number(event.metadata.pageCount);
+    const notebooks = Number(event.metadata.notebookCount);
+    return <>{pages.toLocaleString("en-US")} {pages === 1 ? "page" : "pages"} across {notebooks.toLocaleString("en-US")} {notebooks === 1 ? "notebook" : "notebooks"}</>;
+  }
   if (event.entityType === "user") {
     const targetEmail = typeof event.metadata?.targetEmail === "string" ? event.metadata.targetEmail.trim() : "";
     return <>{targetEmail || "User administration"}</>;
@@ -160,6 +171,7 @@ export function ActivityCommentHistory({ event }: { event: AuditEvent }) {
 }
 
 export function auditInitials(event: AuditEvent) {
+  if (isPageCodeMigrationEntry(event)) return "N";
   return userInitials({ firstName: event.actorFirstName, lastName: event.actorLastName, email: event.actorEmail });
 }
 

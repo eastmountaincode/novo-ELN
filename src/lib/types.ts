@@ -232,7 +232,7 @@ export type PageCommentThread = {
 
 export type AuditEvent = {
   id: string;
-  entityType: "page" | "notebook" | "attachment" | "tag" | "user";
+  entityType: "page" | "notebook" | "attachment" | "tag" | "user" | "system";
   entityId: string;
   pageId: string;
   notebookId: string;

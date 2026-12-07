@@ -2,6 +2,15 @@ import type { Notebook, PageEntry, Workspace } from "@/lib/types";
 
 export type PageUpdater = (page: PageEntry) => PageEntry;
 
+export function updateNotebookInWorkspace(workspace: Workspace, notebookId: string, update: (notebook: Notebook) => Notebook): Workspace {
+  const updateNotebooks = (notebooks: Notebook[]) => notebooks.map(notebook => notebook.id === notebookId ? update(notebook) : notebook);
+  return {
+    ...workspace,
+    notebooks: updateNotebooks(workspace.notebooks),
+    projects: workspace.projects.map(project => ({ ...project, notebooks: updateNotebooks(project.notebooks) })),
+  };
+}
+
 function updateSeriesNumber(notebook: Notebook, page: PageEntry) {
   const { codeSeriesId, codeNumber } = page;
   if (!codeSeriesId || !codeNumber || !notebook.codeSeries) return {};

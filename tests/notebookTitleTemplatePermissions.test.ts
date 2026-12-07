@@ -82,11 +82,15 @@ describe("notebook title template permissions", () => {
     const oldPage = store.createPage("editor", notebookId);
     expect(store.getPage("editor", oldPage).title).toBe("Experiment-1");
 
-    store.updateNotebookPageCodes("editor", notebookId, { prefix: "Experiment-", suffix: "" });
+    expect(store.updateNotebookPageCodes("editor", notebookId, { prefix: "Experiment-", suffix: "" })).toMatchObject([
+      { prefix: "Experiment-", isDefault: true },
+    ]);
     expect(store.getPage("editor", store.createPage("editor", notebookId))).toMatchObject({
       title: "Untitled", pageCode: "Experiment-2",
     });
-    store.updateNotebookPageCodes("editor", notebookId, null);
+    expect(store.updateNotebookPageCodes("editor", notebookId, null)).toMatchObject([
+      { prefix: "Experiment-", isDefault: false },
+    ]);
     const plainPage = store.getPage("editor", store.createPage("editor", notebookId));
     expect(plainPage.title).toBe("Untitled");
     expect(plainPage.pageCode).toBeUndefined();

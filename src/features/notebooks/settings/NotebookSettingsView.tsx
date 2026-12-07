@@ -9,6 +9,7 @@ import { NotebookShareForm } from "@/features/notebooks/settings/NotebookShareFo
 import { NotebookPageCodes } from "@/features/notebooks/settings/NotebookPageCodes";
 import { formatDateTime } from "@/lib/dateTime";
 import { formatBytes } from "@/lib/formatBytes";
+import type { PageCodeSeries } from "@/lib/pageCodeFormat";
 import type { AccessRole, AppUser, Notebook, ShareMember } from "@/lib/types";
 
 type NotebookSettingsViewProps = {
@@ -17,6 +18,7 @@ type NotebookSettingsViewProps = {
   members: AppUser[];
   renameNotebook: (notebook: Notebook) => void;
   deleteNotebook: (notebook: Notebook) => void;
+  onPageCodesSaved: (notebookId: string, codeSeries: PageCodeSeries[]) => void;
   onChanged: () => Promise<void>;
 };
 
@@ -28,11 +30,11 @@ export function NotebookSettingsView({
   members,
   renameNotebook,
   deleteNotebook,
+  onPageCodesSaved,
   onChanged,
 }: NotebookSettingsViewProps) {
   const canManage = notebook.accessRole === "owner";
   const canEdit = canManage || notebook.accessRole === "editor";
-  const pageCodePrefix = notebook.codeSeries?.find(format => format.isDefault)?.prefix;
   const effectiveRoleLabel = user.role === "admin" ? "Admin" : capitalizeLabel(notebook.accessRole);
   const [activeTab, setActiveTab] = useState<NotebookSettingsTab>("overview");
   const [memberPendingRemoval, setMemberPendingRemoval] = useState<ShareMember | null>(null);
@@ -169,8 +171,8 @@ export function NotebookSettingsView({
 
         {activeTab === "settings" ? (
           <div className="max-w-2xl space-y-6">
-            <NotebookPageCodes key={JSON.stringify([notebook.id, pageCodePrefix])} notebookId={notebook.id}
-              savedPrefix={pageCodePrefix} canEdit={canEdit} onChanged={onChanged} />
+            <NotebookPageCodes key={notebook.id} notebookId={notebook.id}
+              codeSeries={notebook.codeSeries} canEdit={canEdit} onSaved={onPageCodesSaved} />
 
             {canEdit || canManage ? (
               <section className="border border-slate-200 bg-white p-4">

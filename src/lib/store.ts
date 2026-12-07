@@ -2566,6 +2566,8 @@ export function updateNotebookPageCodes(userId: string, notebookId: string, form
   assertNotebookEditAccess(userId, notebookId);
   configureCodeSeries(notebookId, format);
   recordNotebookAuditEvent(userId, notebookId, "notebook.page_codes.updated", format ? "set the page code format" : "disabled page codes", { format });
+  return querySql(`SELECT id, prefix, suffix, is_default, last_number FROM page_code_series
+    WHERE notebook_id = ${sql(notebookId)} ORDER BY is_default DESC, prefix, suffix`).map(toCodeSeries);
 }
 
 export function deleteNotebook(userId: string, notebookId: string) {

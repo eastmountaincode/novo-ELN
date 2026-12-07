@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   addPageToWorkspace,
   removePageFromWorkspace,
+  updateNotebookInWorkspace,
   updatePageInWorkspace,
 } from "../src/features/pages/workspacePageState";
 import type { Notebook, PageEntry, Workspace } from "../src/lib/types";
@@ -81,6 +82,17 @@ function workspace(): Workspace {
 }
 
 describe("workspace page state", () => {
+  it("applies saved notebook settings to both views without replacing their pages", () => {
+    const current = workspace();
+    const codeSeries = [{ id: "series-1", prefix: "Exp-", suffix: "", isDefault: false, lastNumber: 4 }];
+    const next = updateNotebookInWorkspace(current, "notebook-1", candidate => ({ ...candidate, codeSeries }));
+
+    expect(next.notebooks[0].codeSeries).toEqual(codeSeries);
+    expect(next.projects[0].notebooks[0].codeSeries).toEqual(codeSeries);
+    expect(next.notebooks[0].pages).toBe(current.notebooks[0].pages);
+    expect(next.notebooks[1]).toBe(current.notebooks[1]);
+  });
+
   it("adds a created page to both notebook views without reloading the workspace", () => {
     const current = workspace();
     const created = page("page-3", "notebook-1");

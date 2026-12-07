@@ -10,7 +10,7 @@ import { ResizeHandle } from "@/features/app/ResizeHandle";
 import { useNovoDocumentTitle } from "@/features/app/useNovoDocumentTitle";
 import { UpdateAvailableBanner } from "@/features/app/UpdateAvailableBanner";
 import { AuthView } from "@/features/auth/AuthView";
-import type { PageCodeUpdate } from "@/lib/pageCodeFormat";
+import type { PageCodeSeries, PageCodeUpdate } from "@/lib/pageCodeFormat";
 import { EditorPane } from "@/features/editor/EditorPane";
 import {
   cancelPageEditingSessionsRemoval,
@@ -27,6 +27,7 @@ import { PagesSidebar } from "@/features/pages/PagesSidebar";
 import {
   addPageToWorkspace,
   removePageFromWorkspace,
+  updateNotebookInWorkspace,
   updatePageInWorkspace,
   type PageUpdater,
 } from "@/features/pages/workspacePageState";
@@ -797,20 +798,23 @@ export default function Home() {
 
   async function updateExistingNotebookColor(notebook: Notebook, color: string) {
     const nextColor = normalizeColor(color);
-    setWorkspace((current) => current ? {
-      ...current,
-      projects: current.projects.map((project) => ({
-        ...project,
-        notebooks: project.notebooks.map((candidate) => candidate.id === notebook.id ? { ...candidate, color: nextColor } : candidate),
-      })),
-      notebooks: current.notebooks.map((candidate) => candidate.id === notebook.id ? { ...candidate, color: nextColor } : candidate),
-    } : current);
+    setWorkspace(current => current ? updateNotebookInWorkspace(current, notebook.id, candidate => ({ ...candidate, color: nextColor })) : current);
     const response = await fetch(`/api/notebooks/${notebook.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ color: nextColor }),
     });
     if (!response.ok) await refreshWorkspace({ projectId: selectedProject?.id, notebookId: selectedNotebook?.id, pageId: selectedPage?.id });
+  }
+
+  function applyNotebookCodeSeries(notebookId: string, codeSeries: PageCodeSeries[]) {
+    const userId = workspace?.user.id;
+    setWorkspace(current => current && current.user.id === userId ? updateNotebookInWorkspace(current, notebookId, notebook => ({
+      ...notebook,
+      codeSeries,
+      pageTitleTemplateEnabled: !codeSeries.length && notebook.pageTitleTemplateEnabled,
+    })) : current);
+    setPageCodeRevision(value => value + 1);
   }
 
   function requestPageDelete(page: PageEntry) {
@@ -1184,6 +1188,7 @@ export default function Home() {
               members={workspace.members}
               renameNotebook={renameExistingNotebook}
               deleteNotebook={requestNotebookDelete}
+              onPageCodesSaved={applyNotebookCodeSeries}
               onChanged={() => refreshWorkspace({ projectId: selectedProject?.id, notebookId: selectedNotebook.id, view: "notebookSettings" })}
             />
           ) : (

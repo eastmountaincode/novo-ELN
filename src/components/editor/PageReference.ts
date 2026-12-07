@@ -1,7 +1,8 @@
+import type { Editor } from "@tiptap/core";
 import Mention from "@tiptap/extension-mention";
 import { PluginKey } from "@tiptap/pm/state";
 import { exitSuggestion, type SuggestionProps } from "@tiptap/suggestion";
-import { pageReferenceHref, type PageReferenceLookup, type PageReferenceSuggestion } from "@/lib/pageReferenceTypes";
+import { displayForQuery, formatReferenceLabel, pageReferenceHref, referenceDisplay, type PageReferenceLookup, type PageReferenceSuggestion } from "@/lib/pageReferenceTypes";
 
 const referenceKey = new PluginKey("novoPageReference");
 
@@ -25,18 +26,44 @@ function createPageIcon() {
   return icon;
 }
 
+// The existing link toolbar control can edit a single reference under the selection.
+export function referenceAtSelection(editor: Editor) {
+  const { doc, selection: { $from, from, to, empty } } = editor.state;
+  let pos = from;
+  let node = $from.nodeAfter;
+  if (node?.type.name !== "pageReference" && empty) {
+    // Mention inserts a space after the reference to allow ordinary typing to resume.
+    const end = $from.nodeBefore?.text === " " ? from - 1 : from;
+    if (end < $from.start()) return null;
+    node = doc.resolve(end).nodeBefore;
+    pos = end - (node?.nodeSize ?? 0);
+  }
+  if (node?.type.name !== "pageReference" || (!empty && to !== pos + node.nodeSize)) return null;
+  return { pos, id: String(node.attrs.id), display: referenceDisplay(node.attrs.display) };
+}
+
 export function createPageReferences(pageId: string, lookup: PageReferenceLookup) {
   const extension = Mention.extend({
     name: "pageReference",
+    addAttributes() {
+      return {
+        ...this.parent?.(),
+        display: {
+          default: null,
+          parseHTML: element => referenceDisplay(element.getAttribute("data-reference-display")) ?? null,
+          renderHTML: attrs => attrs.display ? { "data-reference-display": attrs.display } : {},
+        },
+      };
+    },
     parseHTML() {
       return [{ tag: 'a[data-type="pageReference"]' }, { tag: 'span[data-type="pageReference"]' }];
     },
   }).configure({
     HTMLAttributes: { class: "novo-page-reference", contenteditable: "false" },
-    renderText: ({ node }) => lookup(String(node.attrs.id)) ?? String(node.attrs.label || "Untitled"),
+    renderText: ({ node }) => lookup(String(node.attrs.id), referenceDisplay(node.attrs.display)) ?? String(node.attrs.label || "Untitled"),
     renderHTML: ({ node, options }) => {
       const id = String(node.attrs.id ?? "");
-      const label = lookup(id) ?? String(node.attrs.label || "Untitled");
+      const label = lookup(id, referenceDisplay(node.attrs.display)) ?? String(node.attrs.label || "Untitled");
       return ["a", {
         ...options.HTMLAttributes, "data-label": label, href: pageReferenceHref(id),
         target: "_blank", rel: "noopener noreferrer", title: "Open referenced page in a new tab",
@@ -125,7 +152,8 @@ function createReferencePicker(currentPageId: () => string) {
   function choose(index: number) {
     const page = pages[index];
     if (!page || !props?.editor.isEditable) return;
-    props.command({ id: page.id, label: page.title || "Untitled" });
+    const display = displayForQuery(props.query, page);
+    props.command({ id: page.id, display, label: formatReferenceLabel(page, display) });
   }
 
   function select(index: number) {
@@ -165,7 +193,15 @@ function createReferencePicker(currentPageId: () => string) {
         title.textContent = page.title || "Untitled";
         const context = document.createElement("span");
         context.className = "page-reference-context";
-        context.textContent = page.notebookName;
+        if (page.pageCode) {
+          const code = document.createElement("span");
+          code.className = "page-reference-code";
+          code.textContent = page.pageCode;
+          context.append(code);
+        }
+        const notebook = document.createElement("span");
+        notebook.textContent = page.notebookName;
+        context.append(notebook);
         copy.append(title, context);
         item.append(createPageIcon(), copy);
         item.addEventListener("pointerdown", (event) => event.preventDefault());

@@ -1,3 +1,4 @@
+import { referenceDisplay, type PageReferenceLookup, type PageReferenceDisplay } from "./pageReferenceTypes";
 import type { JSONContent } from "@tiptap/react";
 
 export const emptyEditorDocument: JSONContent = {
@@ -27,7 +28,7 @@ export function bodyToEditorDocument(body: string): JSONContent {
   };
 }
 
-export function bodyToEditorText(body: string, referenceLabel?: (id: string) => string | undefined) {
+export function bodyToEditorText(body: string, referenceLabel?: PageReferenceLookup) {
   const parsed = parseEditorDocument(body);
   if (!parsed) return body;
   return editorDocumentToText(parsed, referenceLabel);
@@ -138,12 +139,13 @@ function shouldDropDefaultEditorAttr(nodeType: string, key: string, value: unkno
   return false;
 }
 
-export type PreviewTextPart = string | { id: string; label: string };
+export type PreviewTextPart = string | { id: string; label: string; display?: PageReferenceDisplay };
 
 function* editorTextParts(node: JSONContent): Generator<PreviewTextPart> {
   if (node.type === "text") { yield node.text ?? ""; return; }
   if (node.type === "pageReference") {
-    yield { id: String(node.attrs?.id ?? ""), label: String(node.attrs?.label || "Untitled") };
+    const display = referenceDisplay(node.attrs?.display);
+    yield { id: String(node.attrs?.id ?? ""), label: String(node.attrs?.label || "Untitled"), ...(display && { display }) };
     return;
   }
   if (node.type === "hardBreak") { yield "\n"; return; }
@@ -155,8 +157,8 @@ function* editorTextParts(node: JSONContent): Generator<PreviewTextPart> {
   if (["paragraph", "heading", "blockquote", "listItem"].includes(node.type ?? "")) yield "\n";
 }
 
-function editorDocumentToText(node: JSONContent, referenceLabel?: (id: string) => string | undefined) {
-  return Array.from(editorTextParts(node), part => typeof part === "string" ? part : referenceLabel?.(part.id) ?? part.label).join("");
+function editorDocumentToText(node: JSONContent, referenceLabel?: PageReferenceLookup) {
+  return Array.from(editorTextParts(node), part => typeof part === "string" ? part : referenceLabel?.(part.id, part.display) ?? part.label).join("");
 }
 
 // Retain reference IDs only for references that actually appear in the card excerpt.

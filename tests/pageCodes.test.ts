@@ -108,7 +108,7 @@ it("edits a code on the same page, updates search and references, and allocates 
   expect(store.getPage("viewer", id)).toMatchObject({id, title: before.title, body: before.body, createdAt: before.createdAt});
   expect(count()).toBe(startCount);
   expect(searchWorkspace("viewer", "Run-24B").find(r => r.pageId === id)?.pageCode).toBe("Run-24B");
-  expect(suggestPageReferences("viewer", "Run-24B")[0]).toMatchObject({ id, title: "Run-24B Instrument readings" });
+  expect(suggestPageReferences("viewer", "Run-24B")[0]).toMatchObject({ id, title: "Instrument readings", pageCode: "Run-24B" });
   expect(queryOne("SELECT count(*) AS n FROM audit_events WHERE action='page.code.updated'")?.n).toBe("1");
   const event = queryOne("SELECT actor_user_id,metadata_json FROM audit_events WHERE action='page.code.updated'");
   expect(event?.actor_user_id).toBe("editor");
@@ -249,7 +249,7 @@ it("renames all page codes together, preserves identifiers and locked records, a
   expect(searchWorkspace("viewer", "sort-22D2").find(hit => hit.pageId === "compound"))
     .toMatchObject({pageCode: "sort-22D2", title: "Second set"});
   updateSearchIndexForPage("compound");
-  expect(suggestPageReferences("viewer", "sort-22D2")[0]).toMatchObject({ id: "compound", title: "sort-22D2 Second set" });
+  expect(suggestPageReferences("viewer", "sort-22D2")[0]).toMatchObject({ id: "compound", title: "Second set", pageCode: "sort-22D2" });
   expect(store.getPage("owner", "uncoded").pageCode).toBeUndefined();
   expect(store.getPage("owner", store.createPage("owner","book","compound")).pageCode).toBe("sort-22D3");
   expect(store.getPage("owner", store.createPage("owner","book")).pageCode).toBe("sort-25");
@@ -362,7 +362,7 @@ it("keeps duplicate codes separate from editable subjects, searchable, and flagg
     expect(hit.highlights?.code?.length).toBeGreaterThan(0);
     expect(hit.highlights?.title).toEqual([]);
   }
-  expect(suggestPageReferences("viewer", "Run-20").map(p => p.title).sort()).toEqual(["Run-20 One", "Run-20 Two"]);
+  expect(suggestPageReferences("viewer", "Run-20").map(p => p.title).sort()).toEqual(["One", "Two"]);
   expect(store.updatePage("editor", "duplicate2", {title: "Renamed"})).toBe(true);
   expect(store.getPage("viewer", "duplicate2")).toMatchObject({ title: "Renamed", pageCode: "Run-20" });
   expect(() => store.updatePageCode("editor", "duplicate2", "Run-20", "23B")).toThrow(/already in use/);

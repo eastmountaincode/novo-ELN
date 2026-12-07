@@ -8,7 +8,7 @@ import { bodyToEditorDocument, bodyToEditorText } from "./editor";
 import { editorFontFamily } from "./editorFonts";
 import { uploadDir } from "./paths";
 import type { Attachment, Notebook, PageEntry } from "./types";
-import { pageReferenceHref, visitPageReferences } from "./pageReferenceTypes";
+import { pageReferenceHref, referenceDisplay, type PageReferenceLookup, visitPageReferences } from "./pageReferenceTypes";
 
 type ExportNotebook = Pick<Notebook, "id" | "name" | "color">;
 
@@ -23,11 +23,11 @@ export function pageExportFilename(page: PageEntry, extension: "pdf" | "zip") {
   return `${base}.${extension}`;
 }
 
-export async function buildPageExportHtml(page: PageEntry, notebook: ExportNotebook, options: { archiveAttachmentNames?: Map<string, string>; referenceLabels?: ReadonlyMap<string, string> } = {}) {
+export async function buildPageExportHtml(page: PageEntry, notebook: ExportNotebook, options: { archiveAttachmentNames?: Map<string, string>; referenceLabels?: PageReferenceLookup } = {}) {
   const document = bodyToEditorDocument(page.body);
   const labels = options.referenceLabels;
   if (labels) visitPageReferences(document, (id, node) => {
-    const label = labels.get(id);
+    const label = labels(id, referenceDisplay(node.attrs?.display));
     if (label && node.attrs) node.attrs.label = label;
   });
   const attachmentMap = new Map(page.attachments.map((attachment) => [attachment.id, attachment]));
@@ -97,7 +97,7 @@ export async function buildPageExportHtml(page: PageEntry, notebook: ExportNoteb
 </html>`;
 }
 
-export async function buildPageExportArchive(page: PageEntry, notebook: ExportNotebook, referenceLabels?: ReadonlyMap<string, string>) {
+export async function buildPageExportArchive(page: PageEntry, notebook: ExportNotebook, referenceLabels?: PageReferenceLookup) {
   const entries: Record<string, Uint8Array> = {};
   const archiveAttachmentNames = new Map<string, string>();
   const usedNames = new Map<string, number>();
@@ -129,7 +129,7 @@ export async function buildPageExportArchive(page: PageEntry, notebook: ExportNo
 
   entries["page.json"] = strToU8(JSON.stringify(metadata, null, 2));
   entries["page.html"] = strToU8(await buildPageExportHtml(page, notebook, { archiveAttachmentNames, referenceLabels }));
-  entries["page.txt"] = strToU8(bodyToEditorText(page.body, id => referenceLabels?.get(id)));
+  entries["page.txt"] = strToU8(bodyToEditorText(page.body, referenceLabels));
   if (missingAttachments.length) {
     entries["missing-attachments.json"] = strToU8(JSON.stringify(missingAttachments, null, 2));
   }

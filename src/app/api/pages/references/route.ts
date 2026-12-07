@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/auth";
-import { resolvePageReferenceLabels, suggestPageReferences } from "@/lib/pageReferences";
-import { pageReferenceBatchSize } from "@/lib/pageReferenceTypes";
+import { resolvePageReferenceTargets, suggestPageReferences } from "@/lib/pageReferences";
+import { formatReferenceLabel, pageReferenceBatchSize } from "@/lib/pageReferenceTypes";
 import { ensureDatabase } from "@/lib/store";
 
 export async function GET(request: Request) {
@@ -14,7 +14,9 @@ export async function GET(request: Request) {
     if (ids.length > pageReferenceBatchSize || ids.some(id => !id || id.length > 128)) {
       return NextResponse.json({ error: "Invalid page references." }, { status: 400 });
     }
-    return NextResponse.json({ labels: Object.fromEntries(resolvePageReferenceLabels(user.id, ids)) },
+    const targets = resolvePageReferenceTargets(user.id, ids);
+    const labels = Object.fromEntries([...targets].map(([id, target]) => [id, formatReferenceLabel(target)]));
+    return NextResponse.json({ targets: Object.fromEntries(targets), labels },
       { headers: { "Cache-Control": "private, no-store" } });
   }
   return NextResponse.json({

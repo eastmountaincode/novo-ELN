@@ -55,9 +55,10 @@ import {
   X,
 } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { referenceDisplay, type PageReferenceDisplay } from "@/lib/pageReferenceTypes";
 import { createPortal } from "react-dom";
 import { PresentationPreviewCarousel } from "@/components/PresentationPreviewCarousel";
-import { createPageReferences } from "@/components/editor/PageReference";
+import { createPageReferences, referenceAtSelection } from "@/components/editor/PageReference";
 import { FontFamilyMenu } from "@/components/editor/FontFamilyMenu";
 import { toolbarMenuContentClassName, toolbarMenuItemClassName, toolbarMenuLabelClassName, toolbarMenuTriggerClassName, toolbarTextMenuTriggerClassName } from "@/components/editor/toolbarMenuStyles";
 import {
@@ -360,22 +361,23 @@ export function RichTextEditor({ pageId, referenceLabel, value, onChange, onBlur
       saveDirtyBody(editorDocumentToBody(activeEditor.getJSON()));
     },
   });
-  const historyState = useEditorState({
+  const toolbarState = useEditorState({
     editor,
     selector: ({ editor: activeEditor }) => ({
       canUndo: activeEditor?.can().undo() ?? false,
       canRedo: activeEditor?.can().redo() ?? false,
+      reference: activeEditor ? referenceAtSelection(activeEditor) : null,
     }),
   });
-  const canUndo = historyState?.canUndo ?? false;
-  const canRedo = historyState?.canRedo ?? false;
+  const canUndo = toolbarState?.canUndo ?? false;
+  const canRedo = toolbarState?.canRedo ?? false;
 
   useLayoutEffect(() => {
     pageReferences.updateSource(pageId, referenceLabel);
     if (!editor || editor.isDestroyed) return;
     // Refresh the label of each atom in place. This is presentation, not an edit to the note.
     for (const link of editor.view.dom.querySelectorAll<HTMLAnchorElement>("a.novo-page-reference[data-id]")) {
-      const label = referenceLabel(link.dataset.id ?? "") ?? link.dataset.label ?? "Untitled";
+      const label = referenceLabel(link.dataset.id ?? "", referenceDisplay(link.dataset.referenceDisplay)) ?? link.dataset.label ?? "Untitled";
       if (link.textContent !== label) link.textContent = label;
     }
   }, [editor, pageId, pageReferences, referenceLabel]);
@@ -461,6 +463,20 @@ export function RichTextEditor({ pageId, referenceLabel, value, onChange, onBlur
     clearAutosaveTimer();
     onChange(body);
     onBlur(body);
+  }
+
+  function setReferenceDisplay(display: PageReferenceDisplay) {
+    if (!editor || !toolbarState?.reference || readOnly) return;
+    const target = referenceAtSelection(editor);
+    if (!target || target.pos !== toolbarState.reference.pos || target.id !== toolbarState.reference.id) return;
+    const label = referenceLabel(target.id, display);
+    if (!label) return;
+    commitEditorCommand(() => editor.chain().focus().command(({ tr }) => {
+      const node = tr.doc.nodeAt(target.pos);
+      if (node?.type.name !== "pageReference" || node.attrs.id !== target.id) return false;
+      tr.setNodeMarkup(target.pos, undefined, { ...node.attrs, display, label }, node.marks);
+      return true;
+    }).run());
   }
 
   function openCommentComposer() {
@@ -638,7 +654,14 @@ export function RichTextEditor({ pageId, referenceLabel, value, onChange, onBlur
             <ToolbarButton active={editor.isActive("codeBlock")} onClick={() => editor.chain().focus().toggleCodeBlock().run()} label="Code block"><Code size={15} /></ToolbarButton>
             {onCreateComment ? <ToolbarButton buttonRef={commentButtonRef} onClick={openCommentComposer} label="Add comment"><MessageSquarePlus size={15} /></ToolbarButton> : null}
             <ToolbarDivider />
-            <ToolbarButton active={editor.isActive("link")} onClick={setLink} label="Link"><LinkIcon size={15} /></ToolbarButton>
+            {toolbarState?.reference ? (
+              <ToolbarMenu label="Page reference" iconOnly icon={<LinkIcon size={15} />} items={[
+                { label: "Show page code", icon: null, disabled: toolbarState.reference.display === "pageCode",
+                  onSelect: () => setReferenceDisplay("pageCode"), focusEditor: true },
+                { label: "Show title", icon: null, disabled: toolbarState.reference.display === "title",
+                  onSelect: () => setReferenceDisplay("title"), focusEditor: true },
+              ]} />
+            ) : <ToolbarButton active={editor.isActive("link")} onClick={setLink} label="Link"><LinkIcon size={15} /></ToolbarButton>}
             <ToolbarButton onClick={() => editor.chain().focus().unsetLink().run()} label="Remove link"><Unlink size={15} /></ToolbarButton>
             <ToolbarDivider />
             <ToolbarMenu

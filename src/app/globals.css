@@ -794,6 +794,7 @@ body.inline-attachment-dragging * {
 .page-reference-icon { width: 18px; height: 18px; flex-shrink: 0; color: #64748b; }
 .page-reference-copy { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
 .page-reference-title { font-weight: 600; overflow-wrap: anywhere; }
-.page-reference-context { color: #64748b; font-size: 0.85rem; overflow-wrap: anywhere; }
+.page-reference-context { display: flex; flex-wrap: wrap; column-gap: 12px; color: #64748b; font-size: 0.85rem; overflow-wrap: anywhere; }
+.page-reference-code { color: #475569; }
 .page-reference-status { padding: 14px 12px; color: #64748b; }
 @media print { .page-reference-picker { display: none; } }

@@ -440,12 +440,12 @@ export default function Home() {
     return lookup;
   }, [workspace]);
 
-  const workspaceReferenceLabel = useCallback((id: string) => {
+  const workspaceReferenceTarget = useCallback((id: string) => {
     const target = pageLookup.get(id)?.page;
-    if (target) return (target.pageCode ? target.pageCode + " " : "") + (target.title || "Untitled");
+    if (target) return { title: target.title, pageCode: target.pageCode };
   }, [pageLookup]);
   const referenceLabel = useLivePageReferenceLabels(activeView === "project" ? selectedPage?.body ?? "" : "",
-    JSON.stringify([workspace?.user.id, selectedPage?.id]), workspaceReferenceLabel);
+    JSON.stringify([workspace?.user.id, selectedPage?.id]), workspaceReferenceTarget);
 
   const hydratedSearchResults = useMemo<HydratedSearchResult[]>(() => {
     return searchResults.map((result) => ({ ...result, ...pageLookup.get(result.pageId) }));

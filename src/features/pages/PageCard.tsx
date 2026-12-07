@@ -66,7 +66,7 @@ export function PageCard({
     [page.bodyLoaded, page.body, page.referenceExcerpt]);
   const storedPreview = useMemo(() => page.bodyLoaded ? bodyToEditorText(page.body) : page.bodyPreview,
     [page.bodyLoaded, page.body, page.bodyPreview]);
-  const previewText = previewParts?.map(part => typeof part === "string" ? part : referenceLabel(part.id) ?? part.label).join("")
+  const previewText = previewParts?.map(part => typeof part === "string" ? part : referenceLabel(part.id, part.display) ?? part.label).join("")
     || storedPreview || "Empty page";
   return (
     <div data-page-card-id={page.id} className="group relative w-full min-w-0 max-w-full overflow-visible font-normal">

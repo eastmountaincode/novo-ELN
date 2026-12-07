@@ -74,23 +74,27 @@ describe("page reference suggestions", () => {
   });
 
   it("resolves stored IDs to current labels for viewing and exporting, respecting current access", async () => {
-    const { resolvePageReferenceLabels, exportedReferenceLabels } = await import("../src/lib/pageReferences");
+    const { resolvePageReferenceTargets, exportedReferenceLabels } = await import("../src/lib/pageReferences");
     const { bodyToEditorText } = await import("../src/lib/editor");
     const store = await import("../src/lib/store");
     const body = JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [
       { type: "pageReference", attrs: { id: "older", label: "Old label" } },
+      { type: "text", text: " / " },
+      { type: "pageReference", attrs: { id: "older", label: "Trial-5A", display: "pageCode" } },
+      { type: "text", text: " / " },
+      { type: "pageReference", attrs: { id: "older", label: "Old title", display: "title" } },
     ] }] });
     store.updateNotebookPageCodes("admin", "shared", { prefix: "Trial-", suffix: "" });
     store.updatePageCode("admin", "older", "", "5A");
     const { execSql } = await import("../src/lib/sqlite");
     execSql("UPDATE pages SET title='Revised title' WHERE id='older'");
-    expect(resolvePageReferenceLabels("viewer", ["older", "hidden", "missing"])).toEqual(new Map([
-      ["older", "Trial-5A Revised title"], ["hidden", "Unavailable page"], ["missing", "Unavailable page"],
+    expect(resolvePageReferenceTargets("viewer", ["older", "hidden", "missing"])).toEqual(new Map([
+      ["older", { title: "Revised title", pageCode: "Trial-5A" }], ["hidden", {title: "Unavailable page"}], ["missing", {title: "Unavailable page"}],
     ]));
     store.updateNotebookPageCodes("admin", "shared", { prefix: "Run-", suffix: "" });
     const labels = exportedReferenceLabels("viewer", body);
-    expect(bodyToEditorText(body, id => labels.get(id)).trim()).toBe("Run-5A Revised title");
-    expect(resolvePageReferenceLabels("inactive", ["older"]).get("older")).toBe("Unavailable page");
+    expect(bodyToEditorText(body, labels).trim()).toBe("Run-5A Revised title / Run-5A / Revised title");
+    expect(resolvePageReferenceTargets("inactive", ["older"]).get("older")).toEqual({title: "Unavailable page"});
   });
 });
 
@@ -106,4 +110,16 @@ it("preserves a reference and its readable title through save, text and HTML exp
   expect(bodyToEditorText(body).trim()).toBe("See SortSeq <1>");
   const html = await buildPageExportHtml({ id: "source", notebookId: "shared", title: "Source", body, createdAt: "2026-10-02", updatedAt: "2026-10-02", attachments: [], tags: [], status: "", ownerId: "owner", ownerFirstName: "Owner", ownerLastName: "", lockedAt: "", lockedBy: "", lockedByFirstName: "", lockedByLastName: "" }, { id: "shared", name: "Shared", color: "#0891b2" });
   expect(html).toContain('href="https://novo.mgh.harvard.edu/?page=target-id">SortSeq &lt;1&gt;</a>');
+});
+
+
+it("chooses the reference label from the text used to find the page", async () => {
+  const { displayForQuery } = await import("../src/lib/pageReferenceTypes");
+  const target = { pageCode: "Fibrosis-Expt25", title: "Fibrosis summary" };
+  expect(displayForQuery("fibrosis-expt", target)).toBe("pageCode");
+  expect(displayForQuery("  FIBROSIS-EXPT25", target)).toBe("pageCode");
+  expect(displayForQuery("Fibrosis s", target)).toBe("title");
+  expect(displayForQuery("Fibrosis", target)).toBe("title");
+  expect(displayForQuery("", target)).toBe("title");
+  expect(displayForQuery("25", {pageCode: "25", title: "25 samples"})).toBe("pageCode");
 });

@@ -6,7 +6,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ noteb
   const user = await currentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { notebookId } = await context.params;
-  const body = (await request.json().catch(() => null)) as { name?: string; color?: string; pageTitleTemplate?: string; pageTitleTemplateEnabled?: unknown; pageCodeFormat?: { prefix: string; suffix: string } | null } | null;
+  const body = (await request.json().catch(() => null)) as { name?: string; color?: string; pageTitleTemplate?: string; pageTitleTemplateEnabled?: unknown; pageCodeFormat?: { prefix?: unknown; suffix?: unknown } | null } | null;
   try {
     if (body?.name !== undefined) {
       if (!body.name.trim()) return NextResponse.json({ error: "Notebook name is required" }, { status: 400 });
@@ -18,10 +18,14 @@ export async function PATCH(request: Request, context: { params: Promise<{ noteb
     }
     if (body?.pageCodeFormat !== undefined) {
       const format = body.pageCodeFormat;
-      if (format !== null && (typeof format?.prefix !== "string" || typeof format?.suffix !== "string")) {
-        return NextResponse.json({ error: "Invalid page code format" }, { status: 400 });
+      if (format === null) {
+        updateNotebookPageCodes(user.id, notebookId, null);
+      } else {
+        if (typeof format.prefix !== "string" || (format.suffix !== undefined && format.suffix !== "")) {
+          return NextResponse.json({ error: "Enter a page code prefix." }, { status: 400 });
+        }
+        updateNotebookPageCodes(user.id, notebookId, { prefix: format.prefix, suffix: "" });
       }
-      updateNotebookPageCodes(user.id, notebookId, format);
     }
     return NextResponse.json({ ok: true });
   } catch (error) {

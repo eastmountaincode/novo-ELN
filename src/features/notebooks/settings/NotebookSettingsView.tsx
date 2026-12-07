@@ -33,7 +33,7 @@ export function NotebookSettingsView({
 }: NotebookSettingsViewProps) {
   const canManage = notebook.accessRole === "owner";
   const canEdit = canManage || notebook.accessRole === "editor";
-  const pageCodeFormat = notebook.codeSeries?.find(format => format.isDefault);
+  const pageCodePrefix = notebook.codeSeries?.find(format => format.isDefault)?.prefix;
   const effectiveRoleLabel = user.role === "admin" ? "Admin" : capitalizeLabel(notebook.accessRole);
   const [activeTab, setActiveTab] = useState<NotebookSettingsTab>("overview");
   const [memberPendingRemoval, setMemberPendingRemoval] = useState<ShareMember | null>(null);
@@ -171,9 +171,9 @@ export function NotebookSettingsView({
 
         {activeTab === "settings" ? (
           <div className="max-w-2xl space-y-6">
-            <NotebookPageCodes key={JSON.stringify([notebook.id, pageCodeFormat?.prefix, pageCodeFormat?.suffix])} notebookId={notebook.id}
-              savedFormat={pageCodeFormat} canEdit={canEdit} onChanged={onChanged} />
-            {!pageCodeFormat && <NotebookTitleTemplateSettings
+            <NotebookPageCodes key={JSON.stringify([notebook.id, pageCodePrefix])} notebookId={notebook.id}
+              savedPrefix={pageCodePrefix} canEdit={canEdit} onChanged={onChanged} />
+            {!pageCodePrefix && <NotebookTitleTemplateSettings
               key={JSON.stringify([notebook.id, notebook.pageTitleTemplate, notebook.pageTitleTemplateEnabled])}
               notebookId={notebook.id}
               savedValue={notebook.pageTitleTemplate ?? ""}

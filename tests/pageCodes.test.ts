@@ -159,7 +159,7 @@ it("previews historical families without changing titles, dates or locks, and fl
   expect(() => store.createPage("editor", "book", "duplicate1")).toThrow(/unambiguous/);
   expect(snapshot()).toEqual(before);
   expect(() => store.createPage("viewer", "book")).toThrow(/Forbidden/);
-  expect(() => store.updateNotebookPageCodes("viewer", "book", null)).toThrow(/Forbidden/);
+  expect(() => store.updateNotebookPageCodes("viewer", "book", { prefix: "", suffix: "" })).toThrow(/Forbidden/);
 });
 
 it("allocates independent pages and follow-ups, retires deleted codes, and preserves codes when moving or renaming", async () => {
@@ -212,14 +212,39 @@ it("issues new page codes using only the saved format and preserves codes from o
     expect(term === code ? hit?.highlights?.code : hit?.highlights?.title).toHaveLength(1);
     expect(suggestPageReferences("viewer", term)[0]).toMatchObject({ id, title: code + " Control measurements" });
   }
-  store.updateNotebookPageCodes("owner", "book", null);
-  expect(store.getPage("owner", store.createPage("editor", "book")).pageCode).toBeUndefined();
+  store.updateNotebookPageCodes("owner", "book", { prefix: "", suffix: "" });
+  expect(store.getPage("owner", store.createPage("editor", "book")).pageCode).toBe("1");
   expect(store.getPage("owner", id).pageCode).toBe(code);
   store.updateNotebookPageCodes("owner", "book", format);
   expect(store.getPage("owner", store.createPage("editor", "book")).pageCode).toBe("Run-25");
   store.updateNotebookPageCodes("owner", "book", { ...format, prefix: "run-" });
   expect(store.getPage("owner", store.createPage("editor", "book")).pageCode).toBe("run-26");
   expect(store.getPage("owner", oldPage).pageCode).toBe("Run-24");
+});
+
+it("resumes a paused format and assigns a code to an older editable page", async () => {
+  const store = await import("../src/lib/store");
+  const { ensurePageCodeSchema } = await import("../src/lib/pageCodes");
+  const { execSql } = await import("../src/lib/sqlite");
+  const [series] = store.updateNotebookPageCodes("owner", "book", format);
+  execSql(`UPDATE page_code_series SET is_default=0 WHERE notebook_id='book';
+    INSERT INTO pages(id,notebook_id,title,owner_id) VALUES ('uncoded','book','Old title','owner'),('other-uncoded','book','Other title','owner');`);
+  ensurePageCodeSchema();
+  expect(store.getPage("viewer", "uncoded")).toMatchObject({ title: "Old title" });
+  expect(store.getPage("viewer", "uncoded").pageCode).toBeUndefined();
+  expect(() => store.updatePageCode("viewer", "uncoded", "", "24")).toThrow(/Forbidden/);
+  store.setPageLocked("owner", "uncoded", true);
+  expect(() => store.updatePageCode("editor", "uncoded", "", "24")).toThrow(/locked/);
+  store.setPageLocked("owner", "uncoded", false);
+  expect(store.updatePageCode("editor", "uncoded", "", "24"))
+    .toMatchObject({ pageCode: "Run-24", codeSeriesId: series.id });
+  expect(store.updatePageCode("editor", "uncoded", "", "24").pageCode).toBe("Run-24");
+  expect(store.getPage("viewer", "uncoded").title).toBe("Old title");
+  expect(() => store.updatePageCode("editor", "other-uncoded", "", "24")).toThrow(/already in use/);
+  expect(store.getPage("viewer", store.createPage("editor", "book")).pageCode).toBe("Run-25");
+  const { notebookId, pageId } = store.createNotebook("owner", "New notebook");
+  expect(store.getPage("owner", pageId).pageCode).toBe("1");
+  expect(store.getPage("owner", store.createPage("owner", notebookId)).pageCode).toBe("2");
 });
 
 it("adopts editable titles in place, retains duplicate labels and original titles, and leaves protected pages intact", async () => {

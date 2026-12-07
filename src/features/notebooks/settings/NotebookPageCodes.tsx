@@ -20,12 +20,11 @@ export function NotebookPageCodes({ notebookId, codeSeries, canEdit, onSaved }: 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
-  const savedPrefix = codeSeries?.find(format => format.isDefault)?.prefix;
-  const previousPrefix = codeSeries?.length === 1 ? codeSeries[0].prefix : "";
-  const prefix = draft ?? savedPrefix ?? previousPrefix;
-  const canSave = prefix.trim().length > 0 && prefix !== savedPrefix;
+  const savedPrefix = codeSeries?.find(format => format.isDefault)?.prefix ?? "";
+  const prefix = draft ?? savedPrefix;
+  const canSave = prefix.trim() !== savedPrefix;
 
-  async function save(nextPrefix: string | null) {
+  async function save(nextPrefix: string) {
     if (!canEdit || saving) return;
     setSaving(true);
     setError("");
@@ -34,15 +33,15 @@ export function NotebookPageCodes({ notebookId, codeSeries, canEdit, onSaved }: 
       const response = await fetch(`/api/notebooks/${notebookId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pageCodeFormat: nextPrefix === null ? null : { prefix: nextPrefix } }),
+        body: JSON.stringify({ pageCodeFormat: { prefix: nextPrefix } }),
       });
       const result = (await response.json().catch(() => null)) as { codeSeries?: PageCodeSeries[]; error?: string } | null;
       if (!response.ok || !Array.isArray(result?.codeSeries)) {
         throw new Error(result?.error ?? "Could not save the page code format.");
       }
-      setDraft(nextPrefix === null ? prefix : null);
+      setDraft(null);
       onSaved(notebookId, result.codeSeries);
-      setStatus(nextPrefix === null ? "Page codes turned off." : "Page code prefix saved.");
+      setStatus("Page code prefix saved.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save the page code format.");
     } finally {
@@ -52,7 +51,7 @@ export function NotebookPageCodes({ notebookId, codeSeries, canEdit, onSaved }: 
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (canSave) void save(prefix);
+    if (canSave) void save(prefix.trim());
   }
 
   return (
@@ -66,15 +65,12 @@ export function NotebookPageCodes({ notebookId, codeSeries, canEdit, onSaved }: 
           <label htmlFor={id + "-prefix"} className="block text-sm text-slate-700">Prefix</label>
           <input id={id + "-prefix"} name="prefix" className={fieldClass}
             autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
-            value={prefix} maxLength={48} required disabled={!canEdit || saving} placeholder="SortSeq-Expt"
+            value={prefix} maxLength={48} disabled={!canEdit || saving} placeholder="Optional"
             onChange={event => { setDraft(event.target.value); setError(""); }} />
         </div>
         {canEdit && <div className="flex flex-wrap gap-2">
           <button className={buttonClass} type="submit" disabled={saving || !canSave}>
             Save prefix
-          </button>
-          <button className={buttonClass} type="button" disabled={saving || !savedPrefix} onClick={() => void save(null)}>
-            Turn off page codes
           </button>
         </div>}
         {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}

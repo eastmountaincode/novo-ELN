@@ -131,6 +131,7 @@ export function EditorPane({
   const legacy = !page.pageCode ? legacyTitleParts(selectedNotebook, page.id, page.title) : undefined;
   const displayCode = page.pageCode || legacy?.code;
   const codeSeries = selectedNotebook?.codeSeries?.find(series => series.id === page.codeSeriesId);
+  const activeCodeSeries = selectedNotebook?.codeSeries?.find(series => series.isDefault);
   const protectionIcons = <>
     {locked && <Lock size={16} strokeWidth={2.2} className="shrink-0 text-slate-500" aria-label="Locked page" />}
     {finalized && <FileSignature size={16} strokeWidth={2.1} className="shrink-0 text-slate-500" aria-label="Finalized page" />}
@@ -157,6 +158,16 @@ export function EditorPane({
     [pageController.editorBody],
   );
   const effectiveCanEdit = pageController.canEdit;
+  const canSetPageCode = effectiveCanEdit && !locked && !finalized;
+  const canAssignPageCode = !displayCode && canSetPageCode && activeCodeSeries;
+  let suggestedCode: string | undefined;
+  if (canAssignPageCode) {
+    const { prefix, suffix, lastNumber } = canAssignPageCode;
+    const used = new Set(selectedNotebook?.pages.flatMap(entry => entry.pageCode ? [entry.pageCode.toLowerCase()] : []));
+    let number = lastNumber + 1;
+    while (used.has(`${prefix}${number}${suffix}`.toLowerCase())) number += 1;
+    suggestedCode = `${prefix}${number}${suffix}`;
+  }
   async function savePageCode(expectedCode: string, code: string) {
     const request = pageController.runExternalMutation(async () => {
       const response = await fetch(`/api/pages/${page.id}/code`, {
@@ -164,7 +175,7 @@ export function EditorPane({
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || !result?.pageCode) throw new Error(result?.error ?? "Could not save the page code.");
-      onCodeSaved(page.id, { pageCode: result.pageCode, codeNumber: result.codeNumber, updatedAt: result.updatedAt });
+      onCodeSaved(page.id, { pageCode: result.pageCode, codeNumber: result.codeNumber, codeSeriesId: result.codeSeriesId, updatedAt: result.updatedAt });
     });
     if (!request) throw new Error("This page is no longer editable.");
     await request;
@@ -522,10 +533,12 @@ export function EditorPane({
                   className={`min-w-0 flex-1 resize-none overflow-hidden break-words bg-transparent pt-1 text-slate-950 outline-none [overflow-wrap:anywhere] ${effectiveCanEdit ? "" : "cursor-default"}`}
                 />
               </div>
-              {displayCode && <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-slate-600">
-                {page.pageCode && effectiveCanEdit && !locked && !finalized && codeSeries && page.codeNumber
+              {(displayCode || canAssignPageCode) && <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-slate-600">
+                {page.pageCode && canSetPageCode && codeSeries && page.codeNumber
                   ? <PageCodeField code={page.pageCode} format={codeSeries} number={page.codeNumber} onSave={savePageCode} />
-                  : <span className="min-w-0 wrap-anywhere">{displayCode}</span>}
+                  : canAssignPageCode
+                    ? <PageCodeField code="" format={canAssignPageCode} number={0} suggestedCode={suggestedCode} onSave={savePageCode} />
+                    : <span className="min-w-0 wrap-anywhere">{displayCode}</span>}
                 <PageCodeWarning notebook={selectedNotebook} pageId={page.id} />
                 {protectionIcons}
                 {sourcePage && <span className="text-xs text-slate-500">Follow-up to <a className="underline underline-offset-2 hover:text-slate-800" href={`/?page=${encodeURIComponent(sourcePage.id)}`}>{sourcePage.pageCode || sourcePage.title || "Untitled"}</a></span>}

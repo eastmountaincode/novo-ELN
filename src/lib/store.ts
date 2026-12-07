@@ -9,7 +9,7 @@ import { buildPageFinalizationPackage } from "./pageFinalizationPackage";
 import { pageSignatureMeaningOption, type PageSignatureMeaning } from "./pageSignatureMeaning";
 import { calculatePageRecordHash, stableJsonStringify, type PageRecordManifest } from "./pageRecordPackage";
 import { proofDir, uploadDir } from "./paths";
-import { adoptLegacyPageCodes, configureCodeSeries, editIssuedPageCode, ensurePageCodeSchema, guardIssueSql, issuePageCodeSql, lockCodeNotebookSql, pageCodeEntries, pageCodeIssue, toCodeSeries } from "./pageCodes";
+import { adoptLegacyPageCodes, configureCodeSeries, ensurePageCodeSchema, guardIssueSql, initializeNotebookPageCodesSql, issuePageCodeSql, lockCodeNotebookSql, pageCodeEntries, pageCodeIssue, savePageCode, toCodeSeries } from "./pageCodes";
 import type { PageCodeFormat } from "./pageCodeFormat";
 import { ensurePostgresDatabase } from "./postgresSchema";
 import { deleteSearchIndexForNotebook, deleteSearchIndexForPage, queueSearchIndexForNotebook, queueSearchIndexForPage, rebuildSearchIndex, scheduleSearchIndexDrain } from "./search";
@@ -947,6 +947,7 @@ export function createUser(input: { email: string; firstName: string; lastName?:
         VALUES (${sql(notebookId)}, ${sql(userId)}, 'owner');
         INSERT INTO pages (id, notebook_id, title, body, status, owner_id)
         VALUES (${sql(pageId)}, ${sql(notebookId)}, 'Untitled', '', '', ${sql(userId)});
+        ${initializeNotebookPageCodesSql(notebookId, pageId)}
         ${pageAuthorTagInsertSql(userId, pageId)}
         COMMIT;
       `);
@@ -2491,6 +2492,7 @@ export function createNotebook(userId: string, name = "New Notebook") {
     VALUES (${sql(notebookId)}, ${sql(userId)}, 'owner');
     INSERT INTO pages (id, notebook_id, title, body, status, owner_id)
     VALUES (${sql(pageId)}, ${sql(notebookId)}, 'Untitled', ${sql(initialBody)}, '', ${sql(userId)});
+    ${initializeNotebookPageCodesSql(notebookId, pageId)}
     ${pageAuthorTagInsertSql(userId, pageId)}
     COMMIT;
   `);
@@ -2561,11 +2563,11 @@ export function applyNotebookPageCodes(userId: string, notebookId: string, serie
   return applied;
 }
 
-export function updateNotebookPageCodes(userId: string, notebookId: string, format: PageCodeFormat | null) {
+export function updateNotebookPageCodes(userId: string, notebookId: string, format: PageCodeFormat) {
   ensureDatabase();
   assertNotebookEditAccess(userId, notebookId);
   configureCodeSeries(notebookId, format);
-  recordNotebookAuditEvent(userId, notebookId, "notebook.page_codes.updated", format ? "set the page code format" : "disabled page codes", { format });
+  recordNotebookAuditEvent(userId, notebookId, "notebook.page_codes.updated", "set the page code format", { format });
   return querySql(`SELECT id, prefix, suffix, is_default, last_number FROM page_code_series
     WHERE notebook_id = ${sql(notebookId)} ORDER BY is_default DESC, prefix, suffix`).map(toCodeSeries);
 }
@@ -2588,11 +2590,11 @@ export function createPage(userId: string, notebookId: string, sourceId?: string
   ensureAuthorTagForNewPage(userId);
   const initialBody = readAppSettings().prependDateToNewPages ? formattedTodayForNewPage() : "";
   const issue = pageCodeIssue(notebookId, sourceId);
-  const title = issue ? "Untitled" : suggestPageTitle(notebookId);
+  const title = "Untitled";
   execSql(`
     BEGIN IMMEDIATE;
     ${lockCodeNotebookSql(notebookId)}
-    ${guardIssueSql(notebookId, issue, title !== "Untitled")}
+    ${guardIssueSql(notebookId, issue)}
     INSERT INTO pages (id, notebook_id, title, body, status, owner_id)
     VALUES (${sql(pageId)}, ${sql(notebookId)}, ${sql(title)}, ${sql(initialBody)}, '', ${sql(userId)});
     ${issuePageCodeSql(pageId, issue)}
@@ -2600,7 +2602,7 @@ export function createPage(userId: string, notebookId: string, sourceId?: string
     ${pageAuthorTagInsertSql(userId, pageId)}
     COMMIT;
   `);
-  const code = issue ? queryOne(`SELECT code FROM page_codes WHERE page_id = ${sql(pageId)}`)?.code : undefined;
+  const code = queryOne(`SELECT code FROM page_codes WHERE page_id = ${sql(pageId)}`)?.code;
   recordPageAuditEvent(userId, pageId, "page.created", sourceId ? "created follow-up page" : "created page", { title, pageCode: code, sourcePageId: sourceId });
   queueSearchIndexForPage(pageId);
   return pageId;
@@ -2609,7 +2611,7 @@ export function createPage(userId: string, notebookId: string, sourceId?: string
 export function updatePageCode(userId: string, pageId: string, expectedCode: string, value: string) {
   ensureDatabase();
   assertPageEditAccess(userId, pageId);
-  const saved = editIssuedPageCode(userId, pageId, expectedCode, value);
+  const saved = savePageCode(userId, pageId, expectedCode, value);
   scheduleSearchIndexDrain();
   return saved;
 }
@@ -3111,10 +3113,13 @@ export function createImportedNotebook(input: { userId: string; name: string }) 
   ensureDatabase();
   const notebookId = randomUUID();
   execSql(`
+    BEGIN;
     INSERT INTO notebooks (id, name, owner_id, color)
     VALUES (${sql(notebookId)}, ${sql(input.name || "Evernote Import")}, ${sql(input.userId)}, ${sql(defaultNotebookColor(notebookId))});
     INSERT INTO notebook_members (notebook_id, user_id, role)
     VALUES (${sql(notebookId)}, ${sql(input.userId)}, 'owner');
+    ${initializeNotebookPageCodesSql(notebookId)}
+    COMMIT;
   `);
   return notebookId;
 }
@@ -3849,46 +3854,6 @@ function normalizePageTitleTemplate(value: string | undefined) {
   const matches = template.match(/\{number\}/g) ?? [];
   if (matches.length !== 1) throw new Error('Title template must include exactly one "{number}" placeholder.');
   return template;
-}
-
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function templateSegmentToRegex(value: string) {
-  return escapeRegExp(value).replace(/\\\s+/g, "\\s+").replace(/\\-/g, "[\\s-]*");
-}
-
-function pageTitleTemplateRegex(template: string) {
-  const [beforeNumber] = template.split("{number}");
-  return new RegExp(`^\\s*${templateSegmentToRegex(beforeNumber)}(\\d+)`, "i");
-}
-
-function uniquePageTitle(baseTitle: string, existingTitles: Set<string>) {
-  if (!existingTitles.has(baseTitle.toLowerCase())) return baseTitle;
-  let index = 2;
-  while (existingTitles.has(`${baseTitle} (${index})`.toLowerCase())) index += 1;
-  return `${baseTitle} (${index})`;
-}
-
-function suggestPageTitle(notebookId: string) {
-  const book = sql(notebookId);
-  // Saving a page code prefix supersedes the title template, even if page codes are later turned off.
-  const row = queryOne(`SELECT page_title_template FROM notebooks WHERE id = ${book} AND page_title_template_enabled = 1
-    AND NOT EXISTS (SELECT 1 FROM page_code_series WHERE notebook_id = ${book})`);
-  const template = normalizePageTitleTemplate(String(row?.page_title_template ?? ""));
-  if (!template) return "Untitled";
-  const titles = querySql(`SELECT title FROM pages WHERE notebook_id = ${book}`).map((page) => String(page.title ?? ""));
-  const existingTitles = new Set(titles.map((title) => title.toLowerCase()));
-  const regex = pageTitleTemplateRegex(template);
-  let maxNumber = 0;
-  for (const title of titles) {
-    const match = title.match(regex);
-    if (!match) continue;
-    const value = Number.parseInt(match[1], 10);
-    if (Number.isFinite(value)) maxNumber = Math.max(maxNumber, value);
-  }
-  return uniquePageTitle(template.replace("{number}", String(maxNumber + 1)), existingTitles);
 }
 
 function normalizeAccessRole(value: string | undefined | null): AccessRole {

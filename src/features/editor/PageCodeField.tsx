@@ -6,10 +6,11 @@ type Props = {
   code: string;
   number: number;
   format: PageCodeFormat;
+  suggestedCode?: string;
   onSave: (expectedCode: string, draft: string) => Promise<void>;
 };
 
-export function PageCodeField({ code, number, format, onSave }: Props) {
+export function PageCodeField({ code, number, format, suggestedCode, onSave }: Props) {
   const [draft, setDraft] = useState<{ original: string; value: string } | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -23,7 +24,8 @@ export function PageCodeField({ code, number, format, onSave }: Props) {
     if (original !== undefined && input.current) {
       input.current.focus();
       // Typing B replaces an existing part, or appends it after the number.
-      input.current.setSelectionRange(format.prefix.length + String(number).length, original.length - format.suffix.length);
+      if (original) input.current.setSelectionRange(format.prefix.length + String(number).length, original.length - format.suffix.length);
+      else input.current.select();
     } else if (restoreFocus.current) {
       trigger.current?.focus({ preventScroll: true });
       restoreFocus.current = false;
@@ -52,11 +54,12 @@ export function PageCodeField({ code, number, format, onSave }: Props) {
     }
   }
 
+  const actionLabel = code ? `Edit page code, ${code}` : "Assign page code";
   if (!draft) return (
-    <button ref={trigger} type="button" aria-label={`Edit page code, ${code}`} title="Edit page code"
+    <button ref={trigger} type="button" aria-label={actionLabel}
       className="min-h-6 min-w-0 max-w-full text-left wrap-anywhere decoration-slate-400 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-      onClick={() => setDraft({ original: code, value: code })}>
-      {code}
+      onClick={() => setDraft({ original: code, value: code || suggestedCode || "" })}>
+      {code || actionLabel}
     </button>
   );
 
@@ -67,7 +70,7 @@ export function PageCodeField({ code, number, format, onSave }: Props) {
     }}>
       <div className="flex min-w-0 items-center gap-1">
         <input ref={input} aria-label="Page code" aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
-          autoComplete="off" spellCheck={false} maxLength={128} readOnly={saving}
+          autoComplete="off" spellCheck={false} maxLength={128} readOnly={saving} required
           size={Math.max(6, Math.min(68, draft.value.length + 1))}
           className="block min-w-0 max-w-full border-b border-slate-400 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2"
           value={draft.value} onChange={event => { setDraft({ ...draft, value: event.target.value }); setError(""); }} />

@@ -1,5 +1,5 @@
 export type PageCodeFormat = { prefix: string; suffix: string };
-export type PageCodeUpdate = { pageCode: string; codeNumber: number; updatedAt: string };
+export type PageCodeUpdate = { pageCode: string; codeNumber: number; codeSeriesId: string; updatedAt: string };
 export type PageCodeSeries = PageCodeFormat & { id: string; isDefault: boolean; lastNumber: number };
 type LegacyPage = { id: string; title: string; pageCode?: string; lockedAt?: string; finalizedAt?: string };
 export type LegacyCodeRow = {

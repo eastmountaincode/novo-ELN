@@ -18,15 +18,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ noteb
     }
     if (body?.pageCodeFormat !== undefined) {
       const format = body.pageCodeFormat;
-      let codeSeries;
-      if (format === null) {
-        codeSeries = updateNotebookPageCodes(user.id, notebookId, null);
-      } else {
-        if (typeof format.prefix !== "string" || (format.suffix !== undefined && format.suffix !== "")) {
-          return NextResponse.json({ error: "Enter a page code prefix." }, { status: 400 });
-        }
-        codeSeries = updateNotebookPageCodes(user.id, notebookId, { prefix: format.prefix, suffix: "" });
+      if (typeof format?.prefix !== "string" || (format.suffix !== undefined && format.suffix !== "")) {
+        return NextResponse.json({ error: "Enter a page code prefix, or leave it blank for numbers only." }, { status: 400 });
       }
+      const codeSeries = updateNotebookPageCodes(user.id, notebookId, { prefix: format.prefix.trim(), suffix: "" });
       return NextResponse.json({ ok: true, codeSeries });
     }
     return NextResponse.json({ ok: true });

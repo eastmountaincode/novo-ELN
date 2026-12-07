@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/auth";
-import { invalidPageCodeMessage, PageCodeEditError } from "@/lib/pageCodes";
+import { invalidPageCodeMessage } from "@/lib/pageCodeFormat";
+import { PageCodeEditError } from "@/lib/pageCodes";
 import { updatePageCode } from "@/lib/store";
 
 export async function PATCH(request: Request, context: { params: Promise<{ pageId: string }> }) {

@@ -39,11 +39,18 @@ export function pageCodeSlot(number: number, part: number, revision: number) {
 
 const editablePosition = "([1-9][0-9]*)(?:([a-z]{1,3})([0-9]*))?";
 const shortPageCode = new RegExp("^" + editablePosition + "$", "i");
+export const invalidPageCodeMessage = "This page code is invalid.";
 
-export function parsePageCodeEdit(value: string, format: PageCodeFormat, currentNumber: number) {
-  const text = value.trim();
+/** Extract the editable part of a full page code, using the notebook's literal affixes. */
+export function numberedPartOfPageCode(text: string, format: PageCodeFormat) {
   const full = new RegExp("^" + literal(format.prefix) + editablePosition + literal(format.suffix) + "$", "i");
-  const match = full.exec(text) ?? shortPageCode.exec(text) ?? (/^[a-z]/i.test(text) ? shortPageCode.exec(currentNumber + text) : null);
+  const match = full.exec(text);
+  return match ? match[1] + (match[2] ?? "") + (match[3] ?? "") : null;
+}
+
+export function parseNumberedPageCode(value: string, currentNumber: number) {
+  const text = value.trim();
+  const match = shortPageCode.exec(text) ?? (currentNumber > 0 && /^[a-z]/i.test(text) ? shortPageCode.exec(currentNumber + text) : null);
   if (!match) return null;
   const number = positiveOrdinal(match[1]);
   if (number === null) return null;
@@ -51,7 +58,13 @@ export function parsePageCodeEdit(value: string, format: PageCodeFormat, current
   const digits = match[3] ?? "";
   const revision = digits ? positiveOrdinal(digits) : 0;
   if (revision === null) return null;
-  return { code: `${format.prefix}${number}${letters}${digits}${format.suffix}`, number, part: letterOrdinal(letters), revision };
+  return { number, part: letterOrdinal(letters), revision };
+}
+
+export function parsePageCodeEdit(value: string, format: PageCodeFormat, currentNumber: number) {
+  const numberedPart = numberedPartOfPageCode(value.trim(), format) ?? value;
+  const position = parseNumberedPageCode(numberedPart, currentNumber);
+  return position && { ...position, code: formatPageCode(format, position) };
 }
 
 export function inspectLegacyCodes(pages: readonly LegacyPage[], format: PageCodeFormat) {

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { inspectLegacyCodes, parsePageCodeEdit } from "../src/lib/pageCodeFormat";
+import { formatPageCode, inspectLegacyCodes, numberedPartOfPageCode, parseNumberedPageCode, parsePageCodeEdit } from "../src/lib/pageCodeFormat";
 import { legacyTitleParts, pageCodeConflict, titleWithLegacyPrefix } from "../src/lib/pageCodeConflicts";
 
 let dir: string;
@@ -68,6 +68,25 @@ it("accepts the full code, number and part, or just a part within the notebook's
   for (const input of ["", "0B", "023B", "2147483647", "Other-23B", "23 three", "B02", "B0", "B2C", "B2147483647"]) {
     expect(parsePageCodeEdit(input, series, 23)).toBeNull();
   }
+});
+
+it("edits just the numbered part and composes the page code with the exact notebook prefix", () => {
+  for (const series of [format, { prefix: "", suffix: "" }, { prefix: "2", suffix: "" }, { prefix: "🧪.(2)-", suffix: "-raw" }]) {
+    const existing = series.prefix + "5A" + series.suffix;
+    expect(numberedPartOfPageCode(existing, series)).toBe("5A");
+    for (const [entry, expected] of [["6", "6"], ["6a1", "6A1"], ["B", "5B"], ["B2", "5B2"], ["23", "23"]]) {
+      const position = parseNumberedPageCode(entry, 5)!;
+      const full = formatPageCode(series, position);
+      expect(full).toBe(series.prefix + expected + series.suffix);
+      expect(parsePageCodeEdit(full, series, 5)).toEqual({ ...position, code: full });
+    }
+  }
+  expect(numberedPartOfPageCode("sort-6a1", { prefix: "Sort-", suffix: "" })).toBe("6a1");
+  expect(numberedPartOfPageCode("Sor-4", { prefix: "Sort-", suffix: "" })).toBeNull();
+  expect(parseNumberedPageCode("Sor-4", 4)).toBeNull();
+  expect(parseNumberedPageCode("", 4)).toBeNull();
+  expect(parseNumberedPageCode("B2", 0)).toBeNull();
+  expect(parseNumberedPageCode("6a1", 0)).toEqual({ number: 6, part: 1, revision: 1 });
 });
 
 it("edits a code on the same page, updates search and references, and allocates the next number correctly", async () => {

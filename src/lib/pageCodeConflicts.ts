@@ -1,4 +1,4 @@
-import { inspectLegacyCodes } from "./pageCodeFormat";
+import { inspectLegacyCodes, pageCodeSlot } from "./pageCodeFormat";
 import type { Notebook } from "./types";
 
 type ConflictPage = {
@@ -28,7 +28,7 @@ function notebookCodeIndex(notebook: Notebook | undefined) {
       const groups = new Map<string, ConflictPage[]>();
       for (const row of inspectLegacyCodes(titles, series).rows) {
         if (row.issue === "Check format") continue;
-        const key = row.issue === "Check suffix" ? row.code.toLowerCase() : `${row.number}/${row.part}`;
+        const key = row.issue === "Check suffix" ? row.code.toLowerCase() : pageCodeSlot(row.number, row.part, row.revision);
         const page = pages.get(row.id)!;
         if (!page.pageCode) index.prefixes.set(row.id, {
           code: row.code, prefix: page.title.slice(0, page.title.length - row.subject.length), checkSuffix: row.issue === "Check suffix",

@@ -52,10 +52,18 @@ it("flags both historical claimants until their assigned codes differ, even if t
 it("accepts the full code, number and part, or just a part within the notebook's format", () => {
   const series = { prefix: "Trial.", suffix: "-raw" };
   for (const input of ["trial.23b-raw", "23B", "b"]) {
-    expect(parsePageCodeEdit(input, series, 23)).toEqual({ code: "Trial.23B-raw", number: 23, part: 2 });
+    expect(parsePageCodeEdit(input, series, 23)).toEqual({ code: "Trial.23B-raw", number: 23, part: 2, revision: 0 });
   }
-  expect(parsePageCodeEdit("22AA", series, 23)).toEqual({ code: "Trial.22AA-raw", number: 22, part: 27 });
-  for (const input of ["", "0B", "023B", "2147483647", "Other-23B", "23 three"]) {
+  expect(parsePageCodeEdit("22AA", series, 23)).toEqual({ code: "Trial.22AA-raw", number: 22, part: 27, revision: 0 });
+  for (const input of ["Trial.23ab12-raw", "23AB12", "ab12"]) {
+    expect(parsePageCodeEdit(input, series, 23)).toEqual({ code: "Trial.23AB12-raw", number: 23, part: 28, revision: 12 });
+  }
+  const withSuffix = inspectLegacyCodes([{ id: "p", title: "test-23B2A: Measurements" }], { prefix: "test-", suffix: "A" });
+  expect(withSuffix.rows[0]).toMatchObject({ code: "test-23B2A", part: 2, revision: 2, subject: "Measurements", issue: "" });
+  for (const title of ["Run-4+5", "Run-43-2", "Run-94*", "Run-22D2B"]) {
+    expect(inspectLegacyCodes([{ id: "p", title }], format).rows[0].issue).toBe("Check format");
+  }
+  for (const input of ["", "0B", "023B", "2147483647", "Other-23B", "23 three", "B02", "B0", "B2C", "B2147483647"]) {
     expect(parsePageCodeEdit(input, series, 23)).toBeNull();
   }
 });
@@ -118,10 +126,10 @@ it("previews historical families without changing titles, dates or locks, and fl
   const book = store.getWorkspace("viewer").notebooks[0];
   expect(book.codeSeries?.[0].lastNumber).toBe(23);
   const { rows } = inspectLegacyCodes(book.pages, format);
-  expect(rows.find(r => r.id === "compound")?.issue).toBe("Check suffix");
+  expect(rows.find(r => r.id === "compound")).toMatchObject({ issue: "", number: 22, part: 4, revision: 2, subject: "Second set" });
   expect(rows.find(r => r.id === "duplicate1")?.issue).toBe("Duplicate page code");
   expect(rows.find(r => r.id === "base")?.subject).toBe("Baseline");
-  expect(rows.filter(row => !row.issue).map(row => row.id).sort()).toEqual(["b", "base"]);
+  expect(rows.filter(row => !row.issue).map(row => row.id).sort()).toEqual(["b", "base", "compound"]);
   expect(() => store.createPage("editor", "book", "duplicate1")).toThrow(/unambiguous/);
   expect(snapshot()).toEqual(before);
   expect(() => store.createPage("viewer", "book")).toThrow(/Forbidden/);
@@ -194,12 +202,12 @@ it("adopts editable titles in place, retains duplicate labels and original title
   updateSearchIndexForPage("b");
   expect(() => store.applyNotebookPageCodes("viewer", "book", seriesId)).toThrow(/Forbidden/);
   expect(() => store.applyNotebookPageCodes("owner", "other", seriesId)).toThrow();
-  expect(store.applyNotebookPageCodes("editor", "book", seriesId)).toBe(6);
+  expect(store.applyNotebookPageCodes("editor", "book", seriesId)).toBe(7);
   expect(store.applyNotebookPageCodes("editor", "book", seriesId)).toBe(0);
   expect(store.getPage("viewer", "b")).toMatchObject({ pageCode: "Run-23B", title: "Repeat", body: "Original notes", updatedAt: "2020-02-03 12:00:00" });
   expect(store.getPage("viewer", "code-only")).toMatchObject({ pageCode: "Run-24", title: "" });
   expect(store.getWorkspace("viewer").notebooks[0].pages.find(p => p.id === "b")).toMatchObject({ pageCode: "Run-23B", title: "Repeat" });
-  expect(querySql("SELECT page_id FROM page_codes ORDER BY page_id").map(p => p.page_id)).toEqual(["b", "code-only"]);
+  expect(querySql("SELECT page_id FROM page_codes ORDER BY page_id").map(p => p.page_id)).toEqual(["b", "code-only", "compound"]);
   expect(querySql("SELECT page_id, code FROM historical_page_codes ORDER BY page_id")).toEqual([
     { page_id: "also-first", code: "Run-25A" }, { page_id: "duplicate1", code: "Run-20" },
     { page_id: "duplicate2", code: "Run-20" }, { page_id: "first", code: "Run-25" },
@@ -261,6 +269,38 @@ it("displays the split on a locked historical title and keeps the original separ
   expect(titleWithLegacyPrefix(parts, "Two")).toBe("  Run-20:  Two");
   expect(pageCodeConflict(book(), record.id)?.pages).toHaveLength(2);
   expect(titleWithLegacyPrefix({code: "Run-20", prefix: "Run-20"}, "Subject")).toBe("Run-20 Subject");
+});
+
+it("preserves numbered revisions, flags only true duplicates, and advances each letter independently", async () => {
+  const store = await import("../src/lib/store");
+  const { execSql } = await import("../src/lib/sqlite");
+  const { searchWorkspace, updateSearchIndexForPage } = await import("../src/lib/search");
+  execSql(`INSERT INTO pages(id, notebook_id, title, owner_id) VALUES
+    ('parent','book','Run-22D Parent','owner'), ('first-revision','book','Run-22D1 Original','owner'),
+    ('other-second','book','Run-22D2 Also second','owner'), ('third','book','Run-22D3 Third','owner')`);
+  store.setPageLocked("owner", "third", true);
+  updateSearchIndexForPage("compound");
+  store.updateNotebookPageCodes("owner", "book", format);
+  const book = () => store.getWorkspace("viewer").notebooks.find(n => n.id === "book")!;
+  expect(legacyTitleParts(book(), "third", "Run-22D3 Third")).toMatchObject({code: "Run-22D3", subject: "Third"});
+  const follow = (id: string) => store.getPage("owner", store.createPage("editor", "book", id));
+  expect(follow("third").pageCode).toBe("Run-22D4");
+  store.applyNotebookPageCodes("editor", "book", book().codeSeries![0].id);
+  expect(store.getPage("owner", "third").title).toBe("Run-22D3 Third");
+  expect(pageCodeConflict(book(), "compound")?.pages.map(p => p.id).sort()).toEqual(["compound", "other-second"]);
+  expect(pageCodeConflict(book(), "parent")).toBeUndefined();
+  expect(pageCodeConflict(book(), "first-revision")).toBeUndefined();
+  expect(store.getPage("owner", "compound")).toMatchObject({pageCode: "Run-22D2", title: "Second set"});
+  const fifth = follow("compound");
+  expect(fifth).toMatchObject({pageCode: "Run-22D5", followUpToId: "compound"});
+  store.deletePage("editor", fifth.id);
+  expect(follow("compound").pageCode).toBe("Run-22D6");
+  expect(follow("parent").pageCode).toBe("Run-22E");
+  expect(() => store.updatePageCode("editor", "compound", "Run-22D2", "D3")).toThrow(/already in use/);
+  expect(store.updatePageCode("editor", "compound", "Run-22D2", "G2").pageCode).toBe("Run-22G2");
+  expect(pageCodeConflict(book(), "other-second")).toBeUndefined();
+  expect(searchWorkspace("viewer", "Run-22G2").find(hit => hit.pageId === "compound")?.pageCode).toBe("Run-22G2");
+  expect(follow("compound").pageCode).toBe("Run-22G3");
 });
 
 it("preserves Unicode subjects and indexes the split once, including when a retired code is typed in another legacy title", async () => {

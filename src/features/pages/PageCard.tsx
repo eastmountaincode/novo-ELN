@@ -55,9 +55,10 @@ export function PageCard({
   const finalized = Boolean(page.finalizedAt);
   const legacy = !page.pageCode ? legacyTitleParts(notebook, page.id, page.title) : undefined;
   const code = page.pageCode || legacy?.code;
+  const protectionIconClass = code ? "shrink-0 text-slate-500" : "mr-1 inline-block align-[-1px] text-slate-500";
   const protectionIcons = <>
-    {page.lockedAt && <Lock size={13} strokeWidth={2.2} className="mr-1 inline-block align-[-1px] text-slate-500" aria-label="Locked page" />}
-    {finalized && <FileSignature size={13} strokeWidth={2.1} className="mr-1 inline-block align-[-1px] text-slate-500" aria-label="Finalized page" />}
+    {page.lockedAt && <Lock size={13} strokeWidth={2.2} className={protectionIconClass} aria-label="Locked page" />}
+    {finalized && <FileSignature size={13} strokeWidth={2.1} className={protectionIconClass} aria-label="Finalized page" />}
   </>;
   const cardStyle = pageCardStyle(color, { active, tinted });
   const visibleTags = page.tags.slice(0, 3);

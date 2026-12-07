@@ -2,13 +2,13 @@
 
 import { Hash } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
-import type { PageCodeSeries } from "@/lib/pageCodeFormat";
+import type { NotebookPageCodeChange, PageCodeSeries } from "@/lib/pageCodeFormat";
 
 type Props = {
   notebookId: string;
   codeSeries?: PageCodeSeries[];
   canEdit: boolean;
-  onSaved: (notebookId: string, codeSeries: PageCodeSeries[]) => void;
+  onSaved: (notebookId: string, change: NotebookPageCodeChange) => void;
 };
 
 const fieldClass = "mt-1 h-9 w-full border border-slate-300 bg-white px-2 text-sm text-slate-900 disabled:bg-slate-50";
@@ -35,12 +35,12 @@ export function NotebookPageCodes({ notebookId, codeSeries, canEdit, onSaved }: 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pageCodeFormat: { prefix: nextPrefix } }),
       });
-      const result = (await response.json().catch(() => null)) as { codeSeries?: PageCodeSeries[]; error?: string } | null;
-      if (!response.ok || !Array.isArray(result?.codeSeries)) {
+      const result = (await response.json().catch(() => null)) as (NotebookPageCodeChange & { error?: string }) | null;
+      if (!response.ok || !Array.isArray(result?.codeSeries) || !Array.isArray(result.pages)) {
         throw new Error(result?.error ?? "Could not save the page code format.");
       }
+      onSaved(notebookId, result);
       setDraft(null);
-      onSaved(notebookId, result.codeSeries);
       setStatus("Page code prefix saved.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save the page code format.");

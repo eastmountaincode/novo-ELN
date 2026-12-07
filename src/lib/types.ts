@@ -274,6 +274,7 @@ export type PageEntry = {
   title: string;
   body: string;
   bodyPreview?: string;
+  referenceExcerpt?: import("./editor").PreviewTextPart[];
   bodyLoaded?: boolean;
   status: PageStatus;
   ownerId: string;

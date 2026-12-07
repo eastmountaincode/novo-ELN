@@ -83,6 +83,7 @@ export type InlineAttachmentAttrs = {
 };
 
 type RichTextEditorProps = {
+  referenceLabel: import("@/lib/pageReferenceTypes").PageReferenceLookup;
   pageId: string;
   value: string;
   onChange: (value: string) => void;
@@ -233,7 +234,7 @@ export function attachmentToInlineAttrs(attachment: Attachment): InlineAttachmen
   };
 }
 
-export function RichTextEditor({ pageId, value, onChange, onBlur, uploadInlineFile, onInlineAttachmentInserted, openSpreadsheet, openPresentation, onPrint, onExportPdf, onExportArchive, exporting = false, onCreateComment, onDiscardComment, runEditorMutation, editorBusy = false, onSelectCommentThread, commentThreadToRemove = "", onCommentThreadRemoved, readOnly = false }: RichTextEditorProps) {
+export function RichTextEditor({ pageId, referenceLabel, value, onChange, onBlur, uploadInlineFile, onInlineAttachmentInserted, openSpreadsheet, openPresentation, onPrint, onExportPdf, onExportArchive, exporting = false, onCreateComment, onDiscardComment, runEditorMutation, editorBusy = false, onSelectCommentThread, commentThreadToRemove = "", onCommentThreadRemoved, readOnly = false }: RichTextEditorProps) {
   const lastPageId = useRef(pageId);
   const dirty = useRef(false);
   const initialCanonicalBody = useRef<string | null>(null);
@@ -284,7 +285,7 @@ export function RichTextEditor({ pageId, value, onChange, onBlur, uploadInlineFi
       }),
       EditorTabBehavior,
       InsertDateShortcut,
-      createPageReferenceExtension(() => lastPageId.current),
+      createPageReferenceExtension(() => lastPageId.current, referenceLabel),
       Underline,
       TextStyle,
       FontFamily,

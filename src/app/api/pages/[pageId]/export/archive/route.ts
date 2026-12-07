@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/auth";
 import { buildPageExportArchive, pageExportFilename } from "@/lib/pageExport";
+import { exportedReferenceLabels } from "@/lib/pageReferences";
 import { getPage, getPageNotebook } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ export async function GET(_request: Request, context: { params: Promise<{ pageId
   try {
     const page = getPage(user.id, pageId);
     const notebook = getPageNotebook(user.id, pageId);
-    const archive = await buildPageExportArchive(page, notebook);
+    const archive = await buildPageExportArchive(page, notebook, exportedReferenceLabels(user.id, page.body));
     return new NextResponse(new Blob([archive as unknown as BlobPart], { type: "application/zip" }), {
       headers: {
         "Cache-Control": "no-store",

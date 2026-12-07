@@ -1,4 +1,4 @@
-import { inspectLegacyCodes, pageCodeSlot } from "./pageCodeFormat";
+import { inspectLegacyCodes } from "./pageCodeFormat";
 import type { Notebook } from "./types";
 
 type ConflictPage = {
@@ -19,25 +19,32 @@ function notebookCodeIndex(notebook: Notebook | undefined) {
   if (!index) {
     index = { conflicts: new Map(), prefixes: new Map() };
     const pages = new Map(notebook.pages.map(page => [page.id, page]));
+    const groups = new Map<string, ConflictPage[]>();
+    for (const page of notebook.pages) {
+      if (!page.pageCode) continue;
+      const key = page.pageCode.toLowerCase();
+      const group = groups.get(key) ?? [];
+      group.push({ id: page.id, code: page.pageCode });
+      groups.set(key, group);
+    }
     // Once assigned, the structured code takes precedence over anything still in the title.
-    const titles = notebook.pages.map(page => ({ id: page.id, title: page.pageCode || page.title }));
+    const titles = notebook.pages.filter(page => !page.pageCode);
     for (const series of notebook.codeSeries) {
-      const groups = new Map<string, ConflictPage[]>();
       for (const row of inspectLegacyCodes(titles, series).rows) {
         if (row.issue === "Check format") continue;
-        const key = row.issue === "Check suffix" ? row.code.toLowerCase() : pageCodeSlot(row.number, row.part, row.revision);
+        const key = row.code.toLowerCase();
         const page = pages.get(row.id)!;
-        if (!page.pageCode) index.prefixes.set(row.id, {
+        index.prefixes.set(row.id, {
           code: row.code, prefix: page.title.slice(0, page.title.length - row.subject.length), checkSuffix: row.issue === "Check suffix",
         });
         const group = groups.get(key) ?? [];
         group.push({ id: page.id, code: row.code });
         groups.set(key, group);
       }
-      for (const group of groups.values()) {
-        if (group.length < 2) continue;
-        for (const page of group) index.conflicts.set(page.id, { code: page.code, pages: group });
-      }
+    }
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      for (const page of group) index.conflicts.set(page.id, { code: page.code, pages: group });
     }
     byNotebook.set(notebook, index);
   }

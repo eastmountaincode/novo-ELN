@@ -1,7 +1,7 @@
 import Mention from "@tiptap/extension-mention";
 import { PluginKey } from "@tiptap/pm/state";
 import { exitSuggestion, type SuggestionProps } from "@tiptap/suggestion";
-import { pageReferenceHref, type PageReferenceSuggestion } from "@/lib/pageReferenceTypes";
+import { pageReferenceHref, type PageReferenceLookup, type PageReferenceSuggestion } from "@/lib/pageReferenceTypes";
 
 const referenceKey = new PluginKey("novoPageReference");
 
@@ -25,7 +25,7 @@ function createPageIcon() {
   return icon;
 }
 
-export function createPageReferenceExtension(currentPageId: () => string) {
+export function createPageReferenceExtension(currentPageId: () => string, lookup: PageReferenceLookup) {
   return Mention.extend({
     name: "pageReference",
     parseHTML() {
@@ -33,7 +33,7 @@ export function createPageReferenceExtension(currentPageId: () => string) {
     },
   }).configure({
     HTMLAttributes: { class: "novo-page-reference", contenteditable: "false" },
-    renderText: ({ node }) => String(node.attrs.label || "Untitled"),
+    renderText: ({ node }) => lookup(String(node.attrs.id)) ?? String(node.attrs.label || "Untitled"),
     renderHTML: ({ node, options }) => [
       "a",
       {
@@ -43,7 +43,7 @@ export function createPageReferenceExtension(currentPageId: () => string) {
         rel: "noopener noreferrer",
         title: "Open referenced page in a new tab",
       },
-      String(node.attrs.label || "Untitled"),
+      lookup(String(node.attrs.id)) ?? String(node.attrs.label || "Untitled"),
     ],
     suggestion: {
       pluginKey: referenceKey,

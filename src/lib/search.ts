@@ -1,6 +1,6 @@
 import { bodyToEditorText } from "./editor";
 import { createSearchPresentation, splitSearchPageCode } from "./searchPresentation";
-import { pageCodeEntries } from "./pageCodes";
+import { pageCodeEntries, pageSubjectSql } from "./pageCodes";
 import { execSql, isPostgresDatabase, queryOne, querySql, sql } from "./sqlite";
 import type { SearchField, SearchMatchType, SearchResult } from "./types";
 
@@ -536,7 +536,7 @@ function getSearchablePages(whereClause = ""): SearchablePage[] {
     SELECT
       p.id AS page_id,
       p.notebook_id,
-      COALESCE(pc.code || ' ', '') || p.title AS title,
+      COALESCE(pc.code || ' ', '') || ${pageSubjectSql} AS title,
       p.body,
       p.updated_at,
       n.name AS notebook_name,

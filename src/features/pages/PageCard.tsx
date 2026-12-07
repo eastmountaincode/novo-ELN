@@ -1,12 +1,13 @@
 "use client";
 
 import { CalendarClock, CalendarPlus, Copy, FileSignature, Loader2, Lock, MoreHorizontal, MoveRight, Paperclip, Trash2 } from "lucide-react";
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import { PageCodeWarning } from "@/features/pages/PageCodeWarning";
 import { getPageStatusLabel, StatusDot } from "@/features/pages/PageStatus";
 import { formatDateTime } from "@/lib/dateTime";
 import { legacyTitleParts } from "@/lib/pageCodeConflicts";
-import { bodyToEditorText } from "@/lib/editor";
+import { PageReferenceContext } from "./PageReferenceContext";
+import { bodyToEditorText, pageReferenceExcerpt } from "@/lib/editor";
 import type { Notebook, PageEntry } from "@/lib/types";
 import { colorWithAlpha, normalizeColor } from "@/lib/workspaceDisplay";
 
@@ -60,7 +61,13 @@ export function PageCard({
   </>;
   const cardStyle = pageCardStyle(color, { active, tinted });
   const visibleTags = page.tags.slice(0, 3);
-  const previewText = useMemo(() => (page.bodyLoaded ? bodyToEditorText(page.body) : page.bodyPreview) || "Empty page", [page.body, page.bodyLoaded, page.bodyPreview]);
+  const referenceLabel = useContext(PageReferenceContext);
+  const previewParts = useMemo(() => page.bodyLoaded ? pageReferenceExcerpt(page.body) : page.referenceExcerpt,
+    [page.bodyLoaded, page.body, page.referenceExcerpt]);
+  const storedPreview = useMemo(() => page.bodyLoaded ? bodyToEditorText(page.body) : page.bodyPreview,
+    [page.bodyLoaded, page.body, page.bodyPreview]);
+  const previewText = previewParts?.map(part => typeof part === "string" ? part : referenceLabel(part.id) ?? part.label).join("")
+    || storedPreview || "Empty page";
   return (
     <div data-page-card-id={page.id} className="group relative w-full min-w-0 max-w-full overflow-visible font-normal">
       <div

@@ -83,17 +83,17 @@ describe("notebook title template permissions", () => {
     expect(store.getPage("editor", oldPage)).toMatchObject({ title: "Untitled", pageCode: "2" });
 
     expect(store.updateNotebookPageCodes("editor", notebookId, { prefix: "Experiment-", suffix: "" })).toMatchObject([
-      { prefix: "Experiment-", isDefault: true }, { prefix: "", isDefault: false },
+      { prefix: "Experiment-", isDefault: true },
     ]);
     expect(store.getPage("editor", store.createPage("editor", notebookId))).toMatchObject({
-      title: "Untitled", pageCode: "Experiment-1",
+      title: "Untitled", pageCode: "Experiment-3",
     });
     expect(store.updateNotebookPageCodes("editor", notebookId, { prefix: "", suffix: "" })).toMatchObject([
-      { prefix: "", isDefault: true }, { prefix: "Experiment-", isDefault: false },
+      { prefix: "", isDefault: true },
     ]);
     const plainPage = store.getPage("editor", store.createPage("editor", notebookId));
     expect(plainPage.title).toBe("Untitled");
-    expect(plainPage.pageCode).toBe("3");
+    expect(plainPage.pageCode).toBe("4");
     expect(store.getPage("editor", oldPage)).toMatchObject({ title: "Untitled", pageCode: "2" });
     expect(store.getWorkspace("editor").notebooks.find(notebook => notebook.id === notebookId)).toMatchObject({
       pageTitleTemplate: "Experiment-{number}", pageTitleTemplateEnabled: false,

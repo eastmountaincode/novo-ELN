@@ -1,6 +1,10 @@
 export type PageCodeFormat = { prefix: string; suffix: string };
 export type PageCodeUpdate = { pageCode: string; codeNumber: number; codeSeriesId: string; updatedAt: string };
 export type PageCodeSeries = PageCodeFormat & { id: string; isDefault: boolean; lastNumber: number };
+export type NotebookPageCodeChange = {
+  codeSeries: PageCodeSeries[];
+  pages: { id: string; pageCode: string; codeNumber: number; codeSeriesId: string; subject?: string }[];
+};
 type LegacyPage = { id: string; title: string; pageCode?: string; lockedAt?: string; finalizedAt?: string };
 export type LegacyCodeRow = {
   id: string; title: string; code: string; subject: string; number: number; part: number; revision: number;
@@ -19,6 +23,14 @@ function letterOrdinal(letters: string) {
 function positiveOrdinal(digits: string) {
   const value = Number(digits);
   return /^[1-9]\d*$/.test(digits) && value < 2147483647 ? value : null;
+}
+
+export function formatPageCode(format: PageCodeFormat, position: { number: number; part: number; revision: number }) {
+  let letters = "";
+  for (let part = position.part; part > 0; part = Math.floor((part - 1) / 26)) {
+    letters = String.fromCharCode(65 + (part - 1) % 26) + letters;
+  }
+  return `${format.prefix}${position.number}${letters}${position.revision || ""}${format.suffix}`;
 }
 
 export function pageCodeSlot(number: number, part: number, revision: number) {

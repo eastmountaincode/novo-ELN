@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { visibleRenamedPageCodes } from "@/lib/pageCodes";
 import { currentUser } from "@/lib/auth";
 import { deleteNotebook, renameNotebook, updateNotebookColor, updateNotebookPageTitleTemplate, updateNotebookPageCodes } from "@/lib/store";
 
@@ -22,7 +23,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ noteb
         return NextResponse.json({ error: "Enter a page code prefix, or leave it blank for numbers only." }, { status: 400 });
       }
       const codeSeries = updateNotebookPageCodes(user.id, notebookId, { prefix: format.prefix.trim(), suffix: "" });
-      return NextResponse.json({ ok: true, codeSeries });
+      return NextResponse.json({ ok: true, codeSeries, pages: visibleRenamedPageCodes(user.id, notebookId) });
     }
     return NextResponse.json({ ok: true });
   } catch (error) {

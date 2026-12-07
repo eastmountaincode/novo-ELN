@@ -27,10 +27,10 @@ export function bodyToEditorDocument(body: string): JSONContent {
   };
 }
 
-export function bodyToEditorText(body: string) {
+export function bodyToEditorText(body: string, referenceLabel?: (id: string) => string | undefined) {
   const parsed = parseEditorDocument(body);
   if (!parsed) return body;
-  return editorDocumentToText(parsed);
+  return editorDocumentToText(parsed, referenceLabel);
 }
 
 export function editorDocumentToBody(document: JSONContent) {
@@ -138,14 +138,41 @@ function shouldDropDefaultEditorAttr(nodeType: string, key: string, value: unkno
   return false;
 }
 
-function editorDocumentToText(node: JSONContent): string {
-  if (node.type === "text") return node.text ?? "";
-  if (node.type === "pageReference") return String(node.attrs?.label || "Untitled");
-  if (node.type === "hardBreak") return "\n";
-  if (node.type === "attachmentCard") return `[${String(node.attrs?.kind ?? "File")}: ${String(node.attrs?.filename ?? "attachment")}]\n`;
-  const childText = node.content?.map(editorDocumentToText).join("") ?? "";
-  if (["paragraph", "heading", "blockquote", "listItem"].includes(node.type ?? "")) return `${childText}\n`;
-  return childText;
+export type PreviewTextPart = string | { id: string; label: string };
+
+function* editorTextParts(node: JSONContent): Generator<PreviewTextPart> {
+  if (node.type === "text") { yield node.text ?? ""; return; }
+  if (node.type === "pageReference") {
+    yield { id: String(node.attrs?.id ?? ""), label: String(node.attrs?.label || "Untitled") };
+    return;
+  }
+  if (node.type === "hardBreak") { yield "\n"; return; }
+  if (node.type === "attachmentCard") {
+    yield `[${String(node.attrs?.kind ?? "File")}: ${String(node.attrs?.filename ?? "attachment")}]\n`;
+    return;
+  }
+  for (const child of node.content ?? []) yield* editorTextParts(child);
+  if (["paragraph", "heading", "blockquote", "listItem"].includes(node.type ?? "")) yield "\n";
+}
+
+function editorDocumentToText(node: JSONContent, referenceLabel?: (id: string) => string | undefined) {
+  return Array.from(editorTextParts(node), part => typeof part === "string" ? part : referenceLabel?.(part.id) ?? part.label).join("");
+}
+
+// Retain reference IDs only for references that actually appear in the card excerpt.
+export function pageReferenceExcerpt(body: string): PreviewTextPart[] | undefined {
+  if (!body.includes('"pageReference"')) return;
+  const doc = parseEditorDocument(body);
+  if (!doc) return;
+  const parts: PreviewTextPart[] = [];
+  let length = 0, hasReference = false;
+  for (const part of editorTextParts(doc)) {
+    if (typeof part === "string") parts.push(part.slice(0, 500 - length));
+    else { parts.push(part); hasReference = true; }
+    length += typeof part === "string" ? part.length : part.label.length;
+    if (length >= 500) break;
+  }
+  return hasReference ? parts : undefined;
 }
 
 function removeAttachmentCards(node: JSONContent, attachmentId: string): JSONContent | null {

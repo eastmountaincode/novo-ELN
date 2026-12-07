@@ -13,9 +13,10 @@ import {
   Unlock,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ModalFrame } from "@/components/ModalFrame";
+import { PageReferenceContext } from "@/features/pages/PageReferenceContext";
 import { PrintPageDocument } from "@/components/PrintPageDocument";
 import {
   RichTextEditor,
@@ -143,6 +144,7 @@ export function EditorPane({
       if (source) return source;
     }
   }, [page.followUpToId, selectedProject]);
+  const referenceLabel = useContext(PageReferenceContext);
   const titleFieldRef = useRef<HTMLTextAreaElement>(null);
   const pageActionsRef = useRef<HTMLDivElement>(null);
   const closeComments = useCallback(() => setCommentsOpen(false), []);
@@ -589,6 +591,7 @@ export function EditorPane({
             <RichTextEditor
               key={`${page.id}-${effectiveCanEdit ? "edit" : "read"}`}
               pageId={page.id}
+              referenceLabel={referenceLabel}
               value={pageController.editorBody}
               onChange={(body) => {
                 if (effectiveCanEdit) pageController.markBodyUnsaved(body);
@@ -666,7 +669,7 @@ export function EditorPane({
         />
       ) : null}
       {printPage && typeof document !== "undefined"
-        ? createPortal(<PrintPageDocument page={printPage} notebook={selectedNotebook} content={printContent} />, document.body)
+        ? createPortal(<PrintPageDocument page={printPage} notebook={selectedNotebook} content={printContent} referenceLabel={referenceLabel} />, document.body)
         : null}
     </>
   );

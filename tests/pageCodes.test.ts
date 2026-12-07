@@ -187,39 +187,57 @@ it("allocates independent pages and follow-ups, retires deleted codes, and prese
   expect(store.getPage("editor", copy.pageId).pageCode).toBe("Run-26");
 });
 
-it("issues new page codes using only the saved format and preserves codes from older formats", async () => {
+it("renames all page codes together, preserves identifiers and locked records, and keeps search current", async () => {
   const store = await import("../src/lib/store");
-  const { execSql } = await import("../src/lib/sqlite");
+  const { execSql, queryOne } = await import("../src/lib/sqlite");
   const { updateSearchIndexForPage, searchWorkspace } = await import("../src/lib/search");
   const { suggestPageReferences } = await import("../src/lib/pageReferences");
-  execSql("INSERT INTO pages(id,notebook_id,title,owner_id) VALUES ('last','book','Trial.9Z-raw Legacy','owner');");
   store.updateNotebookPageCodes("owner", "book", format);
-  const oldPage = store.createPage("editor", "book");
-  expect(store.getPage("owner", oldPage).pageCode).toBe("Run-24");
-  store.updateNotebookPageCodes("owner", "book", {prefix: "Trial.", suffix: "-raw"});
-  expect(store.getPage("owner", store.createPage("editor", "book")).pageCode).toBe("Trial.10-raw");
-  expect(store.getPage("owner", oldPage).pageCode).toBe("Run-24");
-  expect(() => store.createPage("editor", "book", oldPage)).toThrow(/current format/);
-  expect(() => store.createPage("editor", "book", "base")).toThrow(/current format/);
-  const id = store.createPage("editor", "book", "last");
-  store.updatePage("editor", id, { title: "Control measurements" });
-  const code = "Trial.9AA-raw";
-  expect(store.getPage("owner", id).pageCode).toBe(code);
-  updateSearchIndexForPage(id);
-  for (const term of [code, "Control"]) {
-    const hit = searchWorkspace("viewer", term).find(r => r.pageId === id);
-    expect(hit).toMatchObject({ pageCode: code, title: "Control measurements" });
-    expect(term === code ? hit?.highlights?.code : hit?.highlights?.title).toHaveLength(1);
-    expect(suggestPageReferences("viewer", term)[0]).toMatchObject({ id, title: code + " Control measurements" });
-  }
-  store.updateNotebookPageCodes("owner", "book", { prefix: "", suffix: "" });
-  expect(store.getPage("owner", store.createPage("editor", "book")).pageCode).toBe("1");
-  expect(store.getPage("owner", id).pageCode).toBe(code);
+  store.setPageLocked("owner", "compound", true);
+  store.applyNotebookPageCodes("editor", "book", store.getWorkspace("editor").notebooks[0].codeSeries![0].id);
+  execSql("INSERT INTO pages(id,notebook_id,title,owner_id) VALUES ('uncoded','book','An old note','owner')");
+  const initial = store.createPage("editor", "book");
+  for (const id of [initial, "compound", "duplicate1"]) updateSearchIndexForPage(id);
+  const original = queryOne("SELECT title,updated_at,locked_at FROM pages WHERE id='compound'");
+  store.updateNotebookPageCodes("editor", "book", { prefix: "sort-", suffix: "" });
+  expect(store.getPage("owner", initial).pageCode).toBe("sort-24");
+  expect(store.getPage("viewer", "compound")).toMatchObject({ pageCode: "sort-22D2", title: "Second set" });
+  expect(queryOne("SELECT title,updated_at,locked_at FROM pages WHERE id='compound'")).toEqual(original);
+  expect(searchWorkspace("viewer", "sort-22D2").find(hit => hit.pageId === "compound"))
+    .toMatchObject({pageCode: "sort-22D2", title: "Second set"});
+  updateSearchIndexForPage("compound");
+  expect(suggestPageReferences("viewer", "sort-22D2")[0]).toMatchObject({ id: "compound", title: "sort-22D2 Second set" });
+  expect(store.getPage("owner", "uncoded").pageCode).toBeUndefined();
+  expect(store.getPage("owner", store.createPage("owner","book","compound")).pageCode).toBe("sort-22D3");
+  expect(store.getPage("owner", store.createPage("owner","book")).pageCode).toBe("sort-25");
+  store.updateNotebookPageCodes("editor", "book", { prefix: "", suffix: "" });
+  const book = store.getWorkspace("viewer").notebooks.find(n => n.id==="book")!;
+  expect(pageCodeConflict(book, "duplicate1")?.pages).toHaveLength(2);
+  expect(store.updatePageCode("editor", "duplicate1","20","20A1").pageCode).toBe("20A1");
+  expect(store.getPage("owner", "compound").pageCode).toBe("22D2");
+  expect(store.getPage("owner", store.createPage("editor", "book")).pageCode).toBe("26");
+});
+
+it("consolidates previously independent series into the saved prefix, including retired slots and duplicate numbers", async () => {
+  const store = await import("../src/lib/store");
+  const { ensurePageCodeSchema } = await import("../src/lib/pageCodes");
+  const { execSql } = await import("../src/lib/sqlite");
   store.updateNotebookPageCodes("owner", "book", format);
-  expect(store.getPage("owner", store.createPage("editor", "book")).pageCode).toBe("Run-25");
-  store.updateNotebookPageCodes("owner", "book", { ...format, prefix: "run-" });
-  expect(store.getPage("owner", store.createPage("editor", "book")).pageCode).toBe("run-26");
-  expect(store.getPage("owner", oldPage).pageCode).toBe("Run-24");
+  const first = store.createPage("editor", "book");
+  store.deletePage("editor", store.createPage("editor", "book"));
+  execSql(`UPDATE page_code_series SET is_default=0 WHERE notebook_id='book';
+    INSERT INTO page_code_series(id,notebook_id,prefix,suffix,last_number,is_default) VALUES ('new','book','Sort-','',24,1);
+    INSERT INTO page_code_families VALUES ('new',24,1);
+    INSERT INTO pages(id,notebook_id,title,owner_id) VALUES ('second','book','Repeat','owner');
+    INSERT INTO page_codes(page_id,issuing_notebook_id,series_id,number,part,code) VALUES ('second','book','new',24,0,'Sort-24');`);
+  ensurePageCodeSchema();
+  ensurePageCodeSchema();
+  const book = store.getWorkspace("viewer").notebooks.find(n=>n.id==="book")!;
+  expect(book.codeSeries).toHaveLength(1);
+  expect(pageCodeConflict(book,first)?.pages).toHaveLength(2);
+  expect(store.getPage("owner", first).pageCode).toBe("Sort-24");
+  expect(() => store.updatePageCode("editor",first,"Sort-24","25")).toThrow(/reserved/);
+  expect(store.getPage("owner",store.createPage("editor","book")).pageCode).toBe("Sort-26");
 });
 
 it("resumes a paused format and assigns a code to an older editable page", async () => {

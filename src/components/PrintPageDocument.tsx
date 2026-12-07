@@ -4,11 +4,12 @@ import type { JSONContent } from "@tiptap/react";
 import type { ReactNode } from "react";
 import { bodyToEditorDocument } from "@/lib/editor";
 import { editorFontFamily } from "@/lib/editorFonts";
+import { pageReferenceHref, type PageReferenceLookup } from "@/lib/pageReferenceTypes";
 import type { Notebook, PageEntry } from "@/lib/types";
 
 type Mark = NonNullable<JSONContent["marks"]>[number];
 
-export function PrintPageDocument({ page, notebook, content }: { page: PageEntry; notebook?: Notebook; content?: JSONContent[] }) {
+export function PrintPageDocument({ page, notebook, content, referenceLabel }: { page: PageEntry; notebook?: Notebook; content?: JSONContent[]; referenceLabel: PageReferenceLookup }) {
   const document = bodyToEditorDocument(page.body);
   const printContent = content ?? document.content;
 
@@ -46,50 +47,54 @@ export function PrintPageDocument({ page, notebook, content }: { page: PageEntry
           </div>
         ) : null}
       </header>
-      <div className="print-rich-text">{renderContent(printContent)}</div>
+      <div className="print-rich-text">{renderContent(printContent, referenceLabel)}</div>
     </article>
   );
 }
 
-function renderContent(content?: JSONContent[]) {
-  return content?.map((node, index) => renderNode(node, index)) ?? null;
+function renderContent(content: JSONContent[] | undefined, referenceLabel: PageReferenceLookup): ReactNode {
+  return content?.map((node, index) => renderNode(node, index, referenceLabel)) ?? null;
 }
 
-function renderNode(node: JSONContent, index: number): ReactNode {
+function renderNode(node: JSONContent, index: number, referenceLabel: PageReferenceLookup): ReactNode {
   switch (node.type) {
     case "paragraph":
-      return <p key={index}>{renderContent(node.content)}</p>;
+      return <p key={index}>{renderContent(node.content, referenceLabel)}</p>;
     case "heading": {
       const level = Number(node.attrs?.level ?? 1);
       const className = level === 2 ? "print-heading print-heading-2" : "print-heading print-heading-1";
-      return level === 2 ? <h2 key={index} className={className}>{renderContent(node.content)}</h2> : <h1 key={index} className={className}>{renderContent(node.content)}</h1>;
+      return level === 2 ? <h2 key={index} className={className}>{renderContent(node.content, referenceLabel)}</h2> : <h1 key={index} className={className}>{renderContent(node.content, referenceLabel)}</h1>;
     }
     case "text":
       return applyMarks(node.text ?? "", node.marks ?? [], index);
+    case "pageReference": {
+      const id = String(node.attrs?.id ?? "");
+      return <a key={index} href={pageReferenceHref(id)}>{referenceLabel(id) ?? String(node.attrs?.label || "Untitled")}</a>;
+    }
     case "hardBreak":
       return <br key={index} />;
     case "bulletList":
-      return <ul key={index}>{renderContent(node.content)}</ul>;
+      return <ul key={index}>{renderContent(node.content, referenceLabel)}</ul>;
     case "orderedList":
-      return <ol key={index}>{renderContent(node.content)}</ol>;
+      return <ol key={index}>{renderContent(node.content, referenceLabel)}</ol>;
     case "listItem":
-      return <li key={index}>{renderContent(node.content)}</li>;
+      return <li key={index}>{renderContent(node.content, referenceLabel)}</li>;
     case "blockquote":
-      return <blockquote key={index}>{renderContent(node.content)}</blockquote>;
+      return <blockquote key={index}>{renderContent(node.content, referenceLabel)}</blockquote>;
     case "codeBlock":
       return <pre key={index}><code>{node.content?.map((child) => child.text ?? "").join("")}</code></pre>;
     case "table":
-      return <table key={index}><tbody>{renderContent(node.content)}</tbody></table>;
+      return <table key={index}><tbody>{renderContent(node.content, referenceLabel)}</tbody></table>;
     case "tableRow":
-      return <tr key={index}>{renderContent(node.content)}</tr>;
+      return <tr key={index}>{renderContent(node.content, referenceLabel)}</tr>;
     case "tableHeader":
-      return <th key={index}>{renderContent(node.content)}</th>;
+      return <th key={index}>{renderContent(node.content, referenceLabel)}</th>;
     case "tableCell":
-      return <td key={index}>{renderContent(node.content)}</td>;
+      return <td key={index}>{renderContent(node.content, referenceLabel)}</td>;
     case "attachmentCard":
       return <PrintAttachment key={index} attrs={node.attrs ?? {}} />;
     default:
-      return renderContent(node.content);
+      return renderContent(node.content, referenceLabel);
   }
 }
 

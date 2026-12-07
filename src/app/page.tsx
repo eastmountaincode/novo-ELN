@@ -10,7 +10,7 @@ import { ResizeHandle } from "@/features/app/ResizeHandle";
 import { useNovoDocumentTitle } from "@/features/app/useNovoDocumentTitle";
 import { UpdateAvailableBanner } from "@/features/app/UpdateAvailableBanner";
 import { AuthView } from "@/features/auth/AuthView";
-import type { PageCodeSeries, PageCodeUpdate } from "@/lib/pageCodeFormat";
+import type { NotebookPageCodeChange, PageCodeUpdate } from "@/lib/pageCodeFormat";
 import { EditorPane } from "@/features/editor/EditorPane";
 import {
   cancelPageEditingSessionsRemoval,
@@ -31,6 +31,7 @@ import {
   updatePageInWorkspace,
   type PageUpdater,
 } from "@/features/pages/workspacePageState";
+import { PageReferenceContext } from "@/features/pages/PageReferenceContext";
 import { SearchOverlay } from "@/features/search/SearchOverlay";
 import {
   emptySearchAdvancedFilters,
@@ -137,6 +138,11 @@ export default function Home() {
   const sessionTransitionInFlightRef = useRef(false);
   const workspaceEpochRef = useRef(0);
   const pendingNotebookColorSaves = useRef(new Map<string, NotebookColorSave>());
+
+  const referenceLabel = useCallback((id: string) => {
+    const target = workspace && findPageSelection(workspace, id)?.page;
+    if (target) return (target.pageCode ? target.pageCode + " " : "") + (target.title || "Untitled");
+  }, [workspace]);
 
   const applyPageSelection = useCallback((selection: PageSelection, urlMode: "none" | "push" | "replace" = "none") => {
     setPageMenuId(null);
@@ -846,13 +852,25 @@ export default function Home() {
     }
   }
 
-  function applyNotebookCodeSeries(notebookId: string, codeSeries: PageCodeSeries[]) {
+  function applyNotebookCodeSeries(notebookId: string, change: NotebookPageCodeChange) {
     const userId = workspace?.user.id;
-    setWorkspace(current => current && current.user.id === userId ? updateNotebookInWorkspace(current, notebookId, notebook => ({
-      ...notebook,
-      codeSeries,
-      pageTitleTemplateEnabled: !codeSeries.length && notebook.pageTitleTemplateEnabled,
-    })) : current);
+    const codes = new Map(change.pages.map(page => [page.id, page]));
+    function apply(notebook: Notebook) {
+      if (notebook.id !== notebookId && !notebook.pages.some(page => codes.has(page.id))) return notebook;
+      return { ...notebook,
+        ...(notebook.id === notebookId ? { codeSeries: change.codeSeries, pageTitleTemplateEnabled: false } : {}),
+        pages: notebook.pages.map(page => {
+          const row = codes.get(page.id);
+          if (!row) return page;
+          return { ...page, pageCode: row.pageCode, codeSeriesId: row.codeSeriesId, codeNumber: row.codeNumber,
+            title: row.subject ?? page.title };
+        }),
+      };
+    }
+    setWorkspace(current => current && current.user.id === userId ? { ...current,
+      notebooks: current.notebooks.map(apply),
+      projects: current.projects.map(project => ({ ...project, notebooks: project.notebooks.map(apply) })),
+    } : current);
     setPageCodeRevision(value => value + 1);
   }
 
@@ -1172,6 +1190,7 @@ export default function Home() {
   const pagesColumnWidth = pagesCollapsed ? `${SIDEBAR_COLLAPSED_WIDTH}px` : `minmax(${PAGES_MIN_WIDTH}px, ${effectivePagesWidth}px)`;
 
   return (
+    <PageReferenceContext.Provider value={referenceLabel}>
     <main className="app-scroll-root overflow-x-auto bg-white text-slate-950">
       {(updateAvailable || previewKeys.has("update-banner")) && !updateBannerDismissed ? (
         <UpdateAvailableBanner preview={previewKeys.has("update-banner")} onDismiss={() => setUpdateBannerDismissed(true)} />
@@ -1361,6 +1380,7 @@ export default function Home() {
           />
         ) : null}
     </main>
+    </PageReferenceContext.Provider>
   );
 }
 

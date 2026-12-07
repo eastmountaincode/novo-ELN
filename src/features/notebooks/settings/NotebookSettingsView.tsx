@@ -9,7 +9,7 @@ import { NotebookShareForm } from "@/features/notebooks/settings/NotebookShareFo
 import { NotebookPageCodes } from "@/features/notebooks/settings/NotebookPageCodes";
 import { formatDateTime } from "@/lib/dateTime";
 import { formatBytes } from "@/lib/formatBytes";
-import type { PageCodeSeries } from "@/lib/pageCodeFormat";
+import type { NotebookPageCodeChange } from "@/lib/pageCodeFormat";
 import type { AccessRole, AppUser, Notebook, ShareMember } from "@/lib/types";
 
 type NotebookSettingsViewProps = {
@@ -18,7 +18,7 @@ type NotebookSettingsViewProps = {
   members: AppUser[];
   renameNotebook: (notebook: Notebook) => void;
   deleteNotebook: (notebook: Notebook) => void;
-  onPageCodesSaved: (notebookId: string, codeSeries: PageCodeSeries[]) => void;
+  onPageCodesSaved: (notebookId: string, change: NotebookPageCodeChange) => void;
   onChanged: () => Promise<void>;
 };
 

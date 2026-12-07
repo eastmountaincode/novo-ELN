@@ -58,7 +58,7 @@ export function NotebookPageCodes({ notebookId, codeSeries, canEdit, onSaved }: 
     <section className="border border-slate-200 bg-white p-4">
       <h2 id={id} className="mb-3 flex items-center gap-2 text-base font-semibold text-slate-950">
         <Hash size={17} aria-hidden="true" className="text-slate-500" />
-        Page codes
+        Page Code
       </h2>
       <form aria-labelledby={id} aria-busy={saving} onSubmit={submit} className="space-y-3">
         <div className="max-w-xs">

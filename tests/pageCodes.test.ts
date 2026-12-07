@@ -119,6 +119,28 @@ it("edits a code on the same page, updates search and references, and allocates 
   expect(store.getPage("viewer", store.createPage("editor", "book", id)).pageCode).toBe("Run-30C");
 });
 
+it("keeps exact page codes ahead of newer variations in search and references", async () => {
+  const store = await import("../src/lib/store");
+  const { execSql } = await import("../src/lib/sqlite");
+  const { searchWorkspace, rebuildSearchIndex } = await import("../src/lib/search");
+  const { suggestPageReferences } = await import("../src/lib/pageReferences");
+  store.updateNotebookPageCodes("owner", "book", format);
+  const series = store.getWorkspace("owner").notebooks.find(n => n.id === "book")!.codeSeries![0];
+  store.applyNotebookPageCodes("owner", "book", series.id);
+  execSql("UPDATE pages SET updated_at='2020-01-01 00:00:00' WHERE id IN ('duplicate1','duplicate2')");
+  for (let i = 0; i < 9; i++) {
+    const id = store.createPage("owner", "book");
+    const page = store.getPage("owner", id);
+    store.updatePageCode("owner", id, page.pageCode!, `Run-20${String.fromCharCode(65 + i)}`);
+  }
+  rebuildSearchIndex();
+  const duplicates = ["duplicate1", "duplicate2"];
+  expect(searchWorkspace("viewer", "run-20", 2).map(p => p.pageId).sort()).toEqual(duplicates);
+  expect(suggestPageReferences("viewer", "RUN-20").slice(0, 2).map(p => p.id).sort()).toEqual(duplicates);
+  expect(suggestPageReferences("viewer", "One")[0]?.id).toBe("duplicate1");
+  expect(searchWorkspace("viewer", "One")[0]?.pageId).toBe("duplicate1");
+});
+
 it("keeps codes unique, including retired codes and unconverted titles, and honors page permissions", async () => {
   const store = await import("../src/lib/store");
   const { queryOne } = await import("../src/lib/sqlite");

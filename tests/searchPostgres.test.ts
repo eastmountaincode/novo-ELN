@@ -43,7 +43,7 @@ describe("Postgres search candidates", () => {
     expect(statement).toContain(") >= 2");
     expect(statement).toContain("regexp_replace");
     expect(statement).toContain("%adora2b gfp%");
-    expect(statement).toMatch(/ORDER BY\s+exact_phrase_match DESC,\s+title_matched_token_count DESC,/);
+    expect(statement).toMatch(/ORDER BY\s+exact_page_code DESC,\s+exact_phrase_match DESC,\s+title_matched_token_count DESC,/);
   });
 
   it("prefers a matching title and shows a passage or filename for other matches", async () => {

@@ -25,7 +25,10 @@ function positiveOrdinal(digits: string) {
   return /^[1-9]\d*$/.test(digits) && value < 2147483647 ? value : null;
 }
 
-export function formatPageCode(format: PageCodeFormat, position: { number: number; part: number; revision: number }) {
+type EditablePosition = { number: number; part: number; revision: number; legacyNumber?: number };
+
+export function formatPageCode(format: PageCodeFormat, position: EditablePosition) {
+  if (position.legacyNumber) return `${format.prefix}L${position.legacyNumber}${format.suffix}`;
   let letters = "";
   for (let part = position.part; part > 0; part = Math.floor((part - 1) / 26)) {
     letters = String.fromCharCode(65 + (part - 1) % 26) + letters;
@@ -43,13 +46,18 @@ export const invalidPageCodeMessage = "This page code is invalid.";
 
 /** Extract the editable part of a full page code, using the notebook's literal affixes. */
 export function numberedPartOfPageCode(text: string, format: PageCodeFormat) {
-  const full = new RegExp("^" + literal(format.prefix) + editablePosition + literal(format.suffix) + "$", "i");
+  const full = new RegExp("^" + literal(format.prefix) + "(L[1-9][0-9]*|" + editablePosition + ")" + literal(format.suffix) + "$", "i");
   const match = full.exec(text);
-  return match ? match[1] + (match[2] ?? "") + (match[3] ?? "") : null;
+  return match?.[1] ?? null;
 }
 
-export function parseNumberedPageCode(value: string, currentNumber: number) {
+export function parseNumberedPageCode(value: string, currentNumber: number, allowLegacy = false): EditablePosition | null {
   const text = value.trim();
+  const legacy = allowLegacy && /^L([0-9]+)$/i.exec(text);
+  if (legacy) {
+    const legacyNumber = positiveOrdinal(legacy[1]);
+    return legacyNumber ? { number: 0, part: 0, revision: 0, legacyNumber } : null;
+  }
   const match = shortPageCode.exec(text) ?? (currentNumber > 0 && /^[a-z]/i.test(text) ? shortPageCode.exec(currentNumber + text) : null);
   if (!match) return null;
   const number = positiveOrdinal(match[1]);
@@ -61,9 +69,9 @@ export function parseNumberedPageCode(value: string, currentNumber: number) {
   return { number, part: letterOrdinal(letters), revision };
 }
 
-export function parsePageCodeEdit(value: string, format: PageCodeFormat, currentNumber: number) {
+export function parsePageCodeEdit(value: string, format: PageCodeFormat, currentNumber: number, allowLegacy = false) {
   const numberedPart = numberedPartOfPageCode(value.trim(), format) ?? value;
-  const position = parseNumberedPageCode(numberedPart, currentNumber);
+  const position = parseNumberedPageCode(numberedPart, currentNumber, allowLegacy);
   return position && { ...position, code: formatPageCode(format, position) };
 }
 

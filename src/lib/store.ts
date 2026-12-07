@@ -2451,9 +2451,9 @@ export function getAdminActivityEvents(adminUserId: string, options: { limit?: n
   const rows = querySql(`
     WITH batch_entries AS (
       SELECT id, page_id, notebook_id, actor_user_id, created_at, updated_at,
-        'page-code-migration' AS kind, ${metadataField("migrationPreviewSHA256")} AS batch
+        CASE WHEN action='page.code.legacy_assigned' THEN 'legacy-page-codes' ELSE 'page-code-migration' END AS kind, ${metadataField("migrationPreviewSHA256")} AS batch
       FROM audit_events
-      WHERE actor_user_id IS NULL AND action IN ('page.code.assigned', 'notebook.page_codes.updated')
+      WHERE actor_user_id IS NULL AND action IN ('page.code.assigned', 'page.code.legacy_assigned', 'notebook.page_codes.updated')
       UNION ALL
       SELECT id, page_id, notebook_id, actor_user_id, created_at, updated_at,
         'bulk-lock' AS kind, ${metadataField("operationId")} AS batch
@@ -2496,8 +2496,8 @@ export function getAdminActivityEvents(adminUserId: string, options: { limit?: n
     const bulkLock = row.kind === "bulk-lock";
     return toAuditEvent({
       ...row, entity_type: "system", entity_id: row.batch,
-      action: bulkLock ? "system.pages.bulk_locked" : "system.page_codes.migrated",
-      summary: bulkLock ? "locked pages in bulk" : "migrated page codes",
+      action: bulkLock ? "system.pages.bulk_locked" : row.kind === "legacy-page-codes" ? "system.page_codes.legacy_assigned" : "system.page_codes.migrated",
+      summary: bulkLock ? "locked pages in bulk" : row.kind === "legacy-page-codes" ? "assigned legacy page codes" : "migrated page codes",
       actor_first_name: bulkLock ? row.actor_first_name : "Novo",
       metadata_json: JSON.stringify({ pageCount: Number(row.pages), notebookCount: Number(row.notebooks) }),
     });

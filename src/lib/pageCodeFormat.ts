@@ -54,6 +54,43 @@ export function parsePageCodeEdit(value: string, format: PageCodeFormat, current
   return { code: `${format.prefix}${number}${letters}${digits}${format.suffix}`, number, part: letterOrdinal(letters), revision };
 }
 
+// Called only after parsing fails. Diagnose the editable part, including letter-only
+// shorthand, so punctuation in a configured notebook prefix is never reported as invalid.
+export function pageCodeEditError(value: string, format: PageCodeFormat, currentNumber: number) {
+  const text = value.trim();
+  if (!text) return "Enter a page code.";
+  const { prefix, suffix } = format;
+  const hasPrefix = !!prefix && text.toLowerCase().startsWith(prefix.toLowerCase());
+  const hasSuffix = !!suffix && text.toLowerCase().endsWith(suffix.toLowerCase());
+  if (hasPrefix && suffix && !hasSuffix) return `Finish the full page code with “${suffix}”, or enter just the number and letters.`;
+
+  if (hasSuffix && prefix && !hasPrefix) return `Start the full page code with “${prefix}”, or omit the suffix too.`;
+
+  const position = text.slice(hasPrefix ? prefix.length : 0, hasSuffix ? -suffix.length : undefined);
+  const shorthand = !hasPrefix && !hasSuffix && currentNumber > 0 && /^[a-z]/i.test(position);
+  const candidate = shorthand ? currentNumber + position : position;
+  const example = `${prefix}${currentNumber || 1}A${suffix}`;
+  const match = /^(\d+)([a-z]*)(\d*)([\s\S]*)$/i.exec(candidate);
+  if (!match) return `Start the numbered part of the page code with a positive whole number, as in ${example}.`;
+
+  const [, number, letters, revision, rest] = match;
+  if (!positiveOrdinal(number)) return ordinalError("page number", number);
+  if (letters.length > 3) return "A page code can have up to three letters after the page number.";
+  if (revision && !positiveOrdinal(revision)) return ordinalError("revision number", revision);
+  if (revision && /^[a-z]/i.test(rest)) {
+    const valid = `${prefix}${number}${letters.toUpperCase()}${revision}${suffix}`;
+    return `“${rest[0]}” comes after the revision number ${revision}. Put the letters before the revision number, as in ${valid}.`;
+  }
+  if (/^\s/.test(rest)) return "Remove the space from the numbered part of the page code.";
+  return "Use only digits 0–9 and letters A–Z in the numbered part of the page code.";
+}
+
+function ordinalError(part: string, digits: string) {
+  if (digits === "0") return `The ${part} must be at least 1.`;
+  if (digits.startsWith("0")) return `Remove the leading zero from the ${part}.`;
+  return `The ${part} must be 2,147,483,646 or less.`;
+}
+
 export function inspectLegacyCodes(pages: readonly LegacyPage[], format: PageCodeFormat) {
   const rows: LegacyCodeRow[] = [];
   let highest = 0;

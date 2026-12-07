@@ -110,7 +110,11 @@ it("keeps codes unique, including retired codes and unconverted titles, and hono
   for (const code of ["Run-23B", "20", "25"]) expect(() => edit(code)).toThrow(/already in use/);
   store.deletePage("editor", otherId);
   expect(() => edit("25")).toThrow(/reserved/);
-  expect(() => edit("No match")).toThrow(/Use a page code like/);
+  expect(() => edit("No match")).toThrow(/Remove the space/);
+  expect(() => edit("dW4f")).toThrow("“f” comes after the revision number 4. Put the letters before the revision number, as in Run-24DW4.");
+  expect(() => edit("Run-03A")).toThrow(/leading zero from the page number/);
+  expect(() => edit("3A01")).toThrow(/leading zero from the revision number/);
+  expect(() => edit("3ABCD")).toThrow(/up to three letters/);
   expect(() => store.updatePageCode("viewer", id, "Run-24", "B")).toThrow(/Forbidden/);
   store.setPageLocked("owner", id, true);
   expect(() => edit("B")).toThrow(/locked/);

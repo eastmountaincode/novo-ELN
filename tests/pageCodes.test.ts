@@ -163,20 +163,24 @@ it("allocates independent pages and follow-ups, retires deleted codes, and prese
   expect(store.getPage("editor", copy.pageId).pageCode).toBe("Run-26");
 });
 
-it("keeps series independent, handles fixed suffixes and letters beyond Z, and supports searching and referencing by code or subject", async () => {
+it("issues new page codes using only the saved format and preserves codes from older formats", async () => {
   const store = await import("../src/lib/store");
   const { execSql } = await import("../src/lib/sqlite");
   const { updateSearchIndexForPage, searchWorkspace } = await import("../src/lib/search");
   const { suggestPageReferences } = await import("../src/lib/pageReferences");
   execSql("INSERT INTO pages(id,notebook_id,title,owner_id) VALUES ('last','book','Trial.9Z-raw Legacy','owner');");
   store.updateNotebookPageCodes("owner", "book", format);
-  const seriesId = store.getWorkspace("editor").notebooks[0].codeSeries![0].id;
+  const oldPage = store.createPage("editor", "book");
+  expect(store.getPage("owner", oldPage).pageCode).toBe("Run-24");
   store.updateNotebookPageCodes("owner", "book", {prefix: "Trial.", suffix: "-raw"});
+  expect(store.getPage("owner", store.createPage("editor", "book")).pageCode).toBe("Trial.10-raw");
+  expect(store.getPage("owner", oldPage).pageCode).toBe("Run-24");
+  expect(() => store.createPage("editor", "book", oldPage)).toThrow(/current format/);
+  expect(() => store.createPage("editor", "book", "base")).toThrow(/current format/);
   const id = store.createPage("editor", "book", "last");
   store.updatePage("editor", id, { title: "Control measurements" });
   const code = "Trial.9AA-raw";
   expect(store.getPage("owner", id).pageCode).toBe(code);
-  expect(store.getPage("owner", store.createPage("editor", "book", undefined, seriesId)).pageCode).toBe("Run-24");
   updateSearchIndexForPage(id);
   for (const term of [code, "Control"]) {
     const hit = searchWorkspace("viewer", term).find(r => r.pageId === id);
@@ -187,6 +191,11 @@ it("keeps series independent, handles fixed suffixes and letters beyond Z, and s
   store.updateNotebookPageCodes("owner", "book", null);
   expect(store.getPage("owner", store.createPage("editor", "book")).pageCode).toBeUndefined();
   expect(store.getPage("owner", id).pageCode).toBe(code);
+  store.updateNotebookPageCodes("owner", "book", format);
+  expect(store.getPage("owner", store.createPage("editor", "book")).pageCode).toBe("Run-25");
+  store.updateNotebookPageCodes("owner", "book", { ...format, prefix: "run-" });
+  expect(store.getPage("owner", store.createPage("editor", "book")).pageCode).toBe("run-26");
+  expect(store.getPage("owner", oldPage).pageCode).toBe("Run-24");
 });
 
 it("adopts editable titles in place, retains duplicate labels and original titles, and leaves protected pages intact", async () => {
@@ -237,7 +246,7 @@ it("keeps duplicate codes separate from editable subjects, searchable, and flagg
   store.applyNotebookPageCodes("editor", "book", seriesId);
   expect(store.getPage("viewer", "duplicate1")).toMatchObject({ title: "One", pageCode: "Run-20", updatedAt: original.updatedAt, createdAt: original.createdAt });
   expect(store.getPage("viewer", "duplicate2")).toMatchObject({ title: "Two", pageCode: "Run-20" });
-  expect(pageCodeConflict(book(), "duplicate1")?.pages.map(p => p.subject).sort()).toEqual(["One", "Two"]);
+  expect(pageCodeConflict(book(), "duplicate1")?.pages.map(p => p.id).sort()).toEqual(["duplicate1", "duplicate2"]);
   const hits = searchWorkspace("viewer", "Run-20").filter(hit => hit.pageCode === "Run-20");
   expect(hits.map(hit => hit.title).sort()).toEqual(["One", "Two"]);
   for (const hit of hits) {

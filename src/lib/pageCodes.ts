@@ -169,16 +169,18 @@ export function configureCodeSeries(notebookId: string, format: PageCodeFormat |
   const otherFormats = querySql(`SELECT * FROM page_code_series WHERE ${scope}
     AND NOT (lower(prefix) = lower(${sql(prefix)}) AND lower(suffix) = lower(${sql(suffix)}))`);
   if (otherFormats.some(row => potentiallyOverlappingFormats(toCodeSeries(row), format))) {
-    throw new Error("Choose a prefix or suffix that distinguishes this series from the existing series.");
+    throw new Error("This overlaps with an earlier page code format. Choose a different prefix or suffix.");
   }
   const { rows, families, highest } = inspectLegacyCodes(legacyPages(notebookId), format);
   const matching = `${scope} AND lower(prefix) = lower(${sql(prefix)}) AND lower(suffix) = lower(${sql(suffix)})`;
+  // Keep earlier formats to interpret issued codes and resume their numbering if restored.
   const activeId = `(SELECT id FROM page_code_series WHERE ${matching})`;
   execSql(`${begin}
     INSERT INTO page_code_series (id, notebook_id, prefix, suffix, last_number, is_default)
     SELECT ${sql(randomUUID())}, ${sql(notebookId)}, ${sql(prefix)}, ${sql(suffix)}, ${highest}, 1
     WHERE NOT EXISTS (SELECT 1 FROM page_code_series WHERE ${matching});
-    UPDATE page_code_series SET is_default = 1, last_number = ${keepGreater("last_number", String(highest))} WHERE ${matching};
+    UPDATE page_code_series SET prefix = ${sql(prefix)}, suffix = ${sql(suffix)}, is_default = 1,
+      last_number = ${keepGreater("last_number", String(highest))} WHERE ${matching};
     ${reserveFamiliesSql(activeId, families)}
     ${reserveRevisionsSql(activeId, rows)}
     COMMIT;
@@ -191,7 +193,7 @@ export function adoptLegacyPageCodes(userId: string, notebookId: string, seriesI
   const actor = sql(userId);
   const selected = queryOne(`SELECT s.prefix, s.suffix, n.content_revision FROM page_code_series s
     JOIN notebooks n ON n.id=s.notebook_id WHERE n.id=${book} AND s.id=${series} AND s.is_default=1`);
-  if (!selected) throw new Error("Select the notebook’s default series first.");
+  if (!selected) throw new Error("Choose the notebook’s current page code format.");
   const pages = querySql(`SELECT p.id, p.title, p.locked_at, pc.code,
     (SELECT max(created_at) FROM page_signatures WHERE page_id=p.id) AS finalized_at
     FROM pages p LEFT JOIN ${pageCodeEntries} pc ON pc.page_id=p.id WHERE p.notebook_id=${book}`)
@@ -335,7 +337,7 @@ export function editIssuedPageCode(userId: string, pageId: string, expectedCode:
 }
 
 type Issue = {
-  seriesId: string; sourceId?: string; number?: number; reservedPart?: number; defaultOnly?: boolean;
+  seriesId: string; sourceId?: string; number?: number; reservedPart?: number;
   sourceTitle?: string; sourceCode?: string; nested?: { part: number; revision: number; stem: string };
 };
 
@@ -347,48 +349,40 @@ function nextRevisionSource(position: PageCodePosition & { code: string }, forma
   return { part: position.part, revision, stem: position.code.slice(0, -suffixLength) };
 }
 
-export function pageCodeIssue(notebookId: string, sourceId?: string, selectedSeriesId?: string): Issue | null {
-  const series = querySql(`SELECT * FROM page_code_series WHERE notebook_id = ${sql(notebookId)}`).map(toCodeSeries);
-  const active = series.find(s => s.isDefault);
+export function pageCodeIssue(notebookId: string, sourceId?: string): Issue | null {
+  const active = queryOne(`SELECT id, prefix, suffix FROM page_code_series WHERE notebook_id = ${sql(notebookId)} AND is_default = 1`);
   if (!active) {
-    if (sourceId || selectedSeriesId) throw new Error("Page codes are disabled for this notebook.");
+    if (sourceId) throw new Error("Page codes are disabled for this notebook.");
     return null;
   }
-  if (!sourceId) {
-    const choice = selectedSeriesId ? series.find(s => s.id === selectedSeriesId) : active;
-    if (!choice) throw new Error("Choose a series in this notebook.");
-    return { seriesId: choice.id, defaultOnly: !selectedSeriesId };
-  }
+  if (!sourceId) return { seriesId: active.id };
+  const format = { prefix: active.prefix, suffix: active.suffix };
   const source = queryOne(`SELECT p.id, pc.series_id, pc.number, pc.part, pc.revision, pc.code FROM pages p LEFT JOIN ${pageCodeEntries} pc ON pc.page_id = p.id
     WHERE p.id = ${sql(sourceId)} AND p.notebook_id = ${sql(notebookId)}`);
   if (!source) throw new Error("Choose a source page in this notebook.");
-  const assignedSeries = series.find(s => s.id === source.series_id);
-  if (assignedSeries) {
+  if (source.series_id) {
+    if (source.series_id !== active.id) throw new Error("This page uses a different page code format from the notebook’s current format.");
     const number = Number(source.number);
     const position = { number, part: Number(source.part), revision: Number(source.revision), code: source.code };
-    const legacy = position.revision ? inspectLegacyCodes(legacyPages(notebookId), assignedSeries).rows : [];
-    return { seriesId: source.series_id, sourceId, sourceCode: source.code, number, nested: nextRevisionSource(position, assignedSeries, legacy) };
+    const legacy = position.revision ? inspectLegacyCodes(legacyPages(notebookId), format).rows : [];
+    return { seriesId: active.id, sourceId, sourceCode: source.code, number, nested: nextRevisionSource(position, format, legacy) };
   }
-  const historical = legacyPages(notebookId);
-  const matches = series.flatMap(s => {
-    const { rows, families } = inspectLegacyCodes(historical, s);
-    const row = rows.find(r => r.id === sourceId);
-    return row ? [{ seriesId: s.id, sourceId, number: row.number, reservedPart: families.get(row.number), sourceTitle: row.title, issue: row.issue,
-      nested: nextRevisionSource(row, s, rows) }] : [];
-  });
-  if (matches.length !== 1 || matches[0].issue) throw new Error("This page does not have an unambiguous page code in this notebook.");
-  return matches[0];
+  const { rows, families } = inspectLegacyCodes(legacyPages(notebookId), format);
+  const row = rows.find(r => r.id === sourceId);
+  if (!row || row.issue) throw new Error("This page does not have an unambiguous page code in the notebook’s current format.");
+  return { seriesId: active.id, sourceId, number: row.number, reservedPart: families.get(row.number), sourceTitle: row.title,
+    nested: nextRevisionSource(row, format, rows) };
 }
 
 export function guardIssueSql(notebookId: string, issue: Issue | null) {
   const scope = `notebook_id = ${sql(notebookId)}`;
-  const enabled = `EXISTS (SELECT 1 FROM page_code_series WHERE ${scope} AND is_default = 1)`;
-  if (!issue) return guardSql(`NOT ${enabled}`);
-  const validSeries = `EXISTS (SELECT 1 FROM page_code_series WHERE ${scope} AND id = ${sql(issue.seriesId)} ${issue.defaultOnly ? "AND is_default = 1" : ""})`;
+  const active = `SELECT 1 FROM page_code_series WHERE ${scope} AND is_default = 1`;
+  if (!issue) return guardSql(`NOT EXISTS (${active})`);
+  const validSeries = `EXISTS (${active} AND id = ${sql(issue.seriesId)})`;
   const validSource = issue.sourceId ? `AND EXISTS (SELECT 1 FROM pages WHERE id = ${sql(issue.sourceId)} AND ${scope}
     ${issue.sourceTitle !== undefined ? `AND title = ${sql(issue.sourceTitle)} AND NOT EXISTS (SELECT 1 FROM ${pageCodeEntries} pc WHERE pc.page_id=${sql(issue.sourceId)})` : ""}
     ${issue.sourceCode !== undefined ? `AND EXISTS (SELECT 1 FROM ${pageCodeEntries} pc WHERE pc.page_id=${sql(issue.sourceId)} AND pc.series_id=${sql(issue.seriesId)} AND pc.code=${sql(issue.sourceCode)})` : ""})` : "";
-  return guardSql(`${enabled} AND ${validSeries} ${validSource}`);
+  return guardSql(`${validSeries} ${validSource}`);
 }
 
 // All reads of an incremented counter and both inserts run inside the page's transaction.

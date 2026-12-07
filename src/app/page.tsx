@@ -1070,14 +1070,14 @@ export default function Home() {
     await refreshWorkspace({ projectId: selectedProject?.id, notebookId: nameDialog.notebook.id, pageId: selectedPage?.id });
   }
 
-  async function createNewPage(seriesId?: string) {
+  async function createNewPage() {
     if (!selectedNotebook || !selectedNotebookCanEdit || creatingPage) return;
     setCreatingPage(true);
     try {
       const response = await fetch("/api/pages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ notebookId: selectedNotebook.id, seriesId }),
+        body: JSON.stringify({ notebookId: selectedNotebook.id }),
       });
       if (!response.ok) throw new Error((await response.json()).error || "Could not create page.");
       const body = (await response.json()) as { pageId: string; page?: PageEntry };

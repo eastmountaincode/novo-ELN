@@ -4,9 +4,6 @@ import type { Notebook } from "./types";
 type ConflictPage = {
   id: string;
   code: string;
-  subject: string;
-  author: string;
-  createdAt: string;
 };
 
 export type PageCodeConflict = { code: string; pages: readonly ConflictPage[] };
@@ -34,18 +31,11 @@ function notebookCodeIndex(notebook: Notebook | undefined) {
           code: row.code, prefix: page.title.slice(0, page.title.length - row.subject.length), checkSuffix: row.issue === "Check suffix",
         });
         const group = groups.get(key) ?? [];
-        group.push({
-          id: page.id,
-          code: row.code,
-          subject: page.pageCode ? page.title : row.subject,
-          author: [page.ownerFirstName, page.ownerLastName].filter(Boolean).join(" "),
-          createdAt: page.createdAt,
-        });
+        group.push({ id: page.id, code: row.code });
         groups.set(key, group);
       }
       for (const group of groups.values()) {
         if (group.length < 2) continue;
-        group.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
         for (const page of group) index.conflicts.set(page.id, { code: page.code, pages: group });
       }
     }

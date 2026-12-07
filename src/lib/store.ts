@@ -2564,7 +2564,7 @@ export function updateNotebookPageCodes(userId: string, notebookId: string, form
   ensureDatabase();
   assertNotebookEditAccess(userId, notebookId);
   configureCodeSeries(notebookId, format);
-  recordNotebookAuditEvent(userId, notebookId, "notebook.page_codes.updated", format ? "set the default page code series" : "disabled page codes", { format });
+  recordNotebookAuditEvent(userId, notebookId, "notebook.page_codes.updated", format ? "set the page code format" : "disabled page codes", { format });
 }
 
 export function deleteNotebook(userId: string, notebookId: string) {
@@ -2578,13 +2578,13 @@ export function deleteNotebook(userId: string, notebookId: string) {
   deleteSearchIndexForNotebook(notebookId);
 }
 
-export function createPage(userId: string, notebookId: string, sourceId?: string, seriesId?: string) {
+export function createPage(userId: string, notebookId: string, sourceId?: string) {
   ensureDatabase();
   assertNotebookEditAccess(userId, notebookId);
   const pageId = randomUUID();
   ensureAuthorTagForNewPage(userId);
   const initialBody = readAppSettings().prependDateToNewPages ? formattedTodayForNewPage() : "";
-  const issue = pageCodeIssue(notebookId, sourceId, seriesId);
+  const issue = pageCodeIssue(notebookId, sourceId);
   const title = issue ? "Untitled" : suggestPageTitle(notebookId);
   execSql(`
     BEGIN IMMEDIATE;

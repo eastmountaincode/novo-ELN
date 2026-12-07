@@ -65,7 +65,7 @@ export function NotebookPageCodes({ notebookId, codeSeries, canEdit, onSaved }: 
           <label htmlFor={id + "-prefix"} className="block text-sm text-slate-700">Prefix</label>
           <input id={id + "-prefix"} name="prefix" className={fieldClass}
             autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
-            value={prefix} maxLength={48} disabled={!canEdit || saving} placeholder="Optional"
+            value={prefix} maxLength={48} disabled={!canEdit || saving} placeholder="e.g. SortSeq-Expt"
             onChange={event => { setDraft(event.target.value); setError(""); }} />
         </div>
         {canEdit && <div className="flex flex-wrap gap-2">

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/auth";
-import { PageCodeEditError } from "@/lib/pageCodes";
+import { invalidPageCodeMessage, PageCodeEditError } from "@/lib/pageCodes";
 import { updatePageCode } from "@/lib/store";
 
 export async function PATCH(request: Request, context: { params: Promise<{ pageId: string }> }) {
@@ -9,7 +9,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ pageI
   const body = await request.json().catch(() => null);
   if (typeof body?.expectedCode !== "string" || typeof body?.code !== "string"
     || body.code.length > 128 || body.expectedCode.length > 128) {
-    return NextResponse.json({ error: "Enter a valid page code." }, { status: 400 });
+    return NextResponse.json({ error: invalidPageCodeMessage }, { status: 400 });
   }
   const { pageId } = await context.params;
   try {

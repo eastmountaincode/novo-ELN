@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { formatPageCode, inspectLegacyCodes, pageCodeEditError, pageCodeSlot, parsePageCodeEdit, type LegacyCodeRow, type NotebookPageCodeChange, type PageCodeFormat, type PageCodeSeries } from "./pageCodeFormat";
+import { formatPageCode, inspectLegacyCodes, pageCodeSlot, parsePageCodeEdit, type LegacyCodeRow, type NotebookPageCodeChange, type PageCodeFormat, type PageCodeSeries } from "./pageCodeFormat";
 import { execSql, isPostgresDatabase, queryOne, querySql, sql, type SqlRow } from "./sqlite";
 
 // Issued codes keep their unique constraints. Historical pages can each retain the same label.
@@ -363,6 +363,8 @@ export function adoptLegacyPageCodes(userId: string, notebookId: string, seriesI
   return candidates.length;
 }
 
+export const invalidPageCodeMessage = "This page code is invalid.";
+
 export class PageCodeEditError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
@@ -384,7 +386,7 @@ export function savePageCode(userId: string, pageId: string, expectedCode: strin
   const number = Number(current.number);
   const assigning = !current.code;
   const next = parsePageCodeEdit(value, format, number);
-  if (!next) throw new PageCodeEditError(pageCodeEditError(value, format, number), 400);
+  if (!next) throw new PageCodeEditError(invalidPageCodeMessage, 400);
   const currentResult = { pageCode: current.code, codeNumber: number, codeSeriesId: current.series_id, updatedAt: current.updated_at };
   if (current.code !== expectedCode) {
     // A retry of a completed request can safely return its result.

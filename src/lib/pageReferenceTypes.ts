@@ -1,5 +1,8 @@
 import type { JSONContent } from "@tiptap/core";
 
+export const unavailablePageReferenceLabel = "Unavailable page";
+export const pageReferenceBatchSize = 64;
+
 export type PageReferenceSuggestion = {
   id: string;
   title: string;

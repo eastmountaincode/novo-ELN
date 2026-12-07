@@ -25,8 +25,8 @@ function createPageIcon() {
   return icon;
 }
 
-export function createPageReferenceExtension(currentPageId: () => string, lookup: PageReferenceLookup) {
-  return Mention.extend({
+export function createPageReferences(pageId: string, lookup: PageReferenceLookup) {
+  const extension = Mention.extend({
     name: "pageReference",
     parseHTML() {
       return [{ tag: 'a[data-type="pageReference"]' }, { tag: 'span[data-type="pageReference"]' }];
@@ -34,17 +34,14 @@ export function createPageReferenceExtension(currentPageId: () => string, lookup
   }).configure({
     HTMLAttributes: { class: "novo-page-reference", contenteditable: "false" },
     renderText: ({ node }) => lookup(String(node.attrs.id)) ?? String(node.attrs.label || "Untitled"),
-    renderHTML: ({ node, options }) => [
-      "a",
-      {
-        ...options.HTMLAttributes,
-        href: pageReferenceHref(String(node.attrs.id ?? "")),
-        target: "_blank",
-        rel: "noopener noreferrer",
-        title: "Open referenced page in a new tab",
-      },
-      lookup(String(node.attrs.id)) ?? String(node.attrs.label || "Untitled"),
-    ],
+    renderHTML: ({ node, options }) => {
+      const id = String(node.attrs.id ?? "");
+      const label = lookup(id) ?? String(node.attrs.label || "Untitled");
+      return ["a", {
+        ...options.HTMLAttributes, "data-label": label, href: pageReferenceHref(id),
+        target: "_blank", rel: "noopener noreferrer", title: "Open referenced page in a new tab",
+      }, label];
+    },
     suggestion: {
       pluginKey: referenceKey,
       char: "@",
@@ -58,9 +55,16 @@ export function createPageReferenceExtension(currentPageId: () => string, lookup
           && !from.marks().some((mark) => mark.type.name === "code" || mark.type.name === "link")
           && !!from.parent.type.contentMatch.matchType(state.schema.nodes.pageReference);
       },
-      render: () => createReferencePicker(currentPageId),
+      render: () => createReferencePicker(() => pageId),
     },
   });
+  return {
+    extension,
+    updateSource(id: string, labels: PageReferenceLookup) {
+      pageId = id;
+      lookup = labels;
+    },
+  };
 }
 
 function createReferencePicker(currentPageId: () => string) {

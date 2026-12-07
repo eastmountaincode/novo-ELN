@@ -1,7 +1,7 @@
 import { pageCodeEntries, pageSubjectSql } from "./pageCodes";
 import { queryOne, querySql, sql } from "./sqlite";
 import { bodyToEditorDocument } from "./editor";
-import { visitPageReferences, type PageReferenceSuggestion } from "./pageReferenceTypes";
+import { unavailablePageReferenceLabel, visitPageReferences, type PageReferenceSuggestion } from "./pageReferenceTypes";
 
 export function suggestPageReferences(userId: string, query: string, currentPageId = ""): PageReferenceSuggestion[] {
   const user = queryOne(`SELECT role FROM users WHERE id = ${sql(userId)} AND is_active = 1 LIMIT 1`);
@@ -30,11 +30,17 @@ export function suggestPageReferences(userId: string, query: string, currentPage
 export function exportedReferenceLabels(userId: string, body: string) {
   const ids = new Set<string>();
   visitPageReferences(bodyToEditorDocument(body), id => ids.add(id));
-  if (!ids.size) return new Map<string, string>();
+  return resolvePageReferenceLabels(userId, [...ids]);
+}
+
+export function resolvePageReferenceLabels(userId: string, ids: string[]) {
+  const labels = new Map(ids.map(id => [id, unavailablePageReferenceLabel]));
+  if (!labels.size) return labels;
   const rows = querySql(`SELECT p.id, ${pageSubjectSql} AS title, pc.code FROM pages p
     LEFT JOIN ${pageCodeEntries} pc ON pc.page_id=p.id
-    WHERE p.id IN (${[...ids].map(sql).join(",")}) AND (
-      EXISTS (SELECT 1 FROM users WHERE id=${sql(userId)} AND role='admin' AND is_active=1)
-      OR EXISTS (SELECT 1 FROM notebook_members WHERE user_id=${sql(userId)} AND notebook_id=p.notebook_id))`);
-  return new Map(rows.map(row => [row.id, (row.code ? row.code + " " : "") + (row.title || "Untitled")]));
+    JOIN users u ON u.id=${sql(userId)} AND u.is_active=1
+    WHERE p.id IN (${[...labels.keys()].map(sql).join(",")}) AND (u.role='admin'
+      OR EXISTS (SELECT 1 FROM notebook_members WHERE user_id=u.id AND notebook_id=p.notebook_id))`);
+  for (const row of rows) labels.set(row.id, (row.code ? row.code + " " : "") + (row.title || "Untitled"));
+  return labels;
 }

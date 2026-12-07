@@ -32,6 +32,7 @@ import {
   type PageUpdater,
 } from "@/features/pages/workspacePageState";
 import { PageReferenceContext } from "@/features/pages/PageReferenceContext";
+import { useLivePageReferenceLabels } from "@/features/pages/useLivePageReferenceLabels";
 import { SearchOverlay } from "@/features/search/SearchOverlay";
 import {
   emptySearchAdvancedFilters,
@@ -138,11 +139,6 @@ export default function Home() {
   const sessionTransitionInFlightRef = useRef(false);
   const workspaceEpochRef = useRef(0);
   const pendingNotebookColorSaves = useRef(new Map<string, NotebookColorSave>());
-
-  const referenceLabel = useCallback((id: string) => {
-    const target = workspace && findPageSelection(workspace, id)?.page;
-    if (target) return (target.pageCode ? target.pageCode + " " : "") + (target.title || "Untitled");
-  }, [workspace]);
 
   const applyPageSelection = useCallback((selection: PageSelection, urlMode: "none" | "push" | "replace" = "none") => {
     setPageMenuId(null);
@@ -443,6 +439,13 @@ export default function Home() {
     });
     return lookup;
   }, [workspace]);
+
+  const workspaceReferenceLabel = useCallback((id: string) => {
+    const target = pageLookup.get(id)?.page;
+    if (target) return (target.pageCode ? target.pageCode + " " : "") + (target.title || "Untitled");
+  }, [pageLookup]);
+  const referenceLabel = useLivePageReferenceLabels(activeView === "project" ? selectedPage?.body ?? "" : "",
+    JSON.stringify([workspace?.user.id, selectedPage?.id]), workspaceReferenceLabel);
 
   const hydratedSearchResults = useMemo<HydratedSearchResult[]>(() => {
     return searchResults.map((result) => ({ ...result, ...pageLookup.get(result.pageId) }));

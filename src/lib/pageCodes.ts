@@ -59,6 +59,17 @@ function upgradePageCodeSlots() {
   }
 }
 
+function separateBasePageCodeSlots() {
+  // Unlettered codes used to share part 1 with explicit A codes.
+  const updates = ["page_codes", "historical_page_codes"].map(table => `
+    UPDATE ${table} AS pc SET part = 0
+    WHERE pc.part = 1 AND pc.revision = 0 AND EXISTS (
+      SELECT 1 FROM page_code_series s WHERE s.id = pc.series_id
+        AND lower(pc.code) = lower(s.prefix || CAST(pc.number AS TEXT) || s.suffix)
+    );`);
+  execSql(`BEGIN IMMEDIATE;${updates.join("\n")}COMMIT;`);
+}
+
 export function ensurePageCodeSchema() {
   execSql(`
     CREATE TABLE IF NOT EXISTS page_code_series (
@@ -95,6 +106,7 @@ export function ensurePageCodeSchema() {
     CREATE INDEX IF NOT EXISTS historical_page_codes_slot ON historical_page_codes(series_id, number, part);
   `);
   upgradePageCodeSlots();
+  separateBasePageCodeSlots();
 }
 
 export function toCodeSeries(row: SqlRow): PageCodeSeries {
@@ -112,7 +124,8 @@ function keepGreater(column: string, value: string) {
 
 function reserveFamiliesSql(series: string, families: Map<number, number>) {
   if (!families.size) return "";
-  const seeds = [...families].map(([number, part]) => `(${series}, ${number}, ${part})`);
+  // The first automatically assigned follow-up is B even when only the base code exists.
+  const seeds = [...families].map(([number, part]) => `(${series}, ${number}, ${Math.max(1, part)})`);
   return `INSERT INTO page_code_families (series_id, number, last_part) VALUES ${seeds.join(",")}
     ON CONFLICT(series_id, number) DO UPDATE SET last_part = ${keepGreater("page_code_families.last_part", "excluded.last_part")};`;
 }
@@ -396,7 +409,7 @@ export function issuePageCodeSql(pageId: string, issue: Issue | null) {
     INSERT INTO page_code_families (series_id, number, last_part)
       SELECT id, last_number, 1 FROM page_code_series WHERE id = ${series};
     INSERT INTO page_codes (page_id, issuing_notebook_id, series_id, number, part, code)
-      SELECT ${sql(pageId)}, notebook_id, id, last_number, 1, prefix || CAST(last_number AS TEXT) || suffix
+      SELECT ${sql(pageId)}, notebook_id, id, last_number, 0, prefix || CAST(last_number AS TEXT) || suffix
       FROM page_code_series WHERE id = ${series};
   `;
   const number = Number(issue.number);

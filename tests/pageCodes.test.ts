@@ -107,7 +107,7 @@ it("keeps codes unique, including retired codes and unconverted titles, and hono
   const id = store.createPage("editor", "book");
   const otherId = store.createPage("editor", "book");
   const edit = (value: string) => store.updatePageCode("editor", id, "Run-24", value);
-  for (const code of ["Run-23B", "23A", "20", "25", "25A"]) expect(() => edit(code)).toThrow(/already in use/);
+  for (const code of ["Run-23B", "20", "25"]) expect(() => edit(code)).toThrow(/already in use/);
   store.deletePage("editor", otherId);
   expect(() => edit("25")).toThrow(/reserved/);
   expect(() => edit("No match")).toThrow(/Use a page code like/);
@@ -116,6 +116,30 @@ it("keeps codes unique, including retired codes and unconverted titles, and hono
   expect(() => edit("B")).toThrow(/locked/);
   expect(store.getPage("viewer", id).pageCode).toBe("Run-24");
   expect(queryOne("SELECT count(*) AS n FROM audit_events WHERE action='page.code.updated'")?.n).toBe("0");
+});
+
+it("lets an existing duplicate take the unused A code without releasing any other code", async () => {
+  const store = await import("../src/lib/store");
+  const { ensurePageCodeSchema } = await import("../src/lib/pageCodes");
+  const { execSql, queryOne } = await import("../src/lib/sqlite");
+  const [series] = store.updateNotebookPageCodes("owner", "book", format);
+  store.applyNotebookPageCodes("owner", "book", series.id);
+  const base = store.createPage("owner", "book");
+  const retired = store.createPage("owner", "book");
+  store.deletePage("owner", retired);
+  // Simulate saved records from before the base and A codes had distinct slots.
+  execSql(`UPDATE page_codes SET part=1 WHERE part=0;
+    UPDATE historical_page_codes SET part=1 WHERE part=0;`);
+  ensurePageCodeSchema();
+  ensurePageCodeSchema();
+
+  expect(store.updatePageCode("editor", "duplicate1", "Run-20", "20a").pageCode).toBe("Run-20A");
+  expect(store.getPage("viewer", "duplicate2").pageCode).toBe("Run-20");
+  expect(store.getPage("viewer", "duplicate1").title).toBe("One");
+  expect(() => store.updatePageCode("owner", "duplicate2", "Run-20", "run-20a")).toThrow(/already in use/);
+  expect(() => store.updatePageCode("owner", base, "Run-24", "25")).toThrow(/reserved/);
+  expect(queryOne("SELECT part FROM page_codes WHERE code='Run-25' AND page_id IS NULL")?.part).toBe("0");
+  expect(store.getPage("owner", store.createPage("owner", "book", base)).pageCode).toBe("Run-24B");
 });
 
 it("previews historical families without changing titles, dates or locks, and flags ambiguous codes", async () => {
@@ -218,10 +242,9 @@ it("adopts editable titles in place, retains duplicate labels and original title
   expect(store.getPage("viewer", "b")).toMatchObject({ pageCode: "Run-23B", title: "Repeat", body: "Original notes", updatedAt: "2020-02-03 12:00:00" });
   expect(store.getPage("viewer", "code-only")).toMatchObject({ pageCode: "Run-24", title: "" });
   expect(store.getWorkspace("viewer").notebooks[0].pages.find(p => p.id === "b")).toMatchObject({ pageCode: "Run-23B", title: "Repeat" });
-  expect(querySql("SELECT page_id FROM page_codes ORDER BY page_id").map(p => p.page_id)).toEqual(["b", "code-only", "compound"]);
+  expect(querySql("SELECT page_id FROM page_codes ORDER BY page_id").map(p => p.page_id)).toEqual(["also-first", "b", "code-only", "compound", "first"]);
   expect(querySql("SELECT page_id, code FROM historical_page_codes ORDER BY page_id")).toEqual([
-    { page_id: "also-first", code: "Run-25A" }, { page_id: "duplicate1", code: "Run-20" },
-    { page_id: "duplicate2", code: "Run-20" }, { page_id: "first", code: "Run-25" },
+    { page_id: "duplicate1", code: "Run-20" }, { page_id: "duplicate2", code: "Run-20" },
   ]);
   expect(store.getPage("viewer", "base").title).toBe("Run-23 Baseline");
   const event = queryOne("SELECT actor_user_id,metadata_json FROM audit_events WHERE page_id='b' AND action='page.code.assigned'");

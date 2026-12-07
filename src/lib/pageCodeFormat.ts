@@ -13,7 +13,7 @@ function literal(value: string) {
 }
 
 function letterOrdinal(letters: string) {
-  return [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) || 1;
+  return [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
 }
 
 function positiveOrdinal(digits: string) {

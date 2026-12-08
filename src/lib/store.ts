@@ -2064,12 +2064,23 @@ export function getPageNotebook(userId: string, pageId: string): Pick<Notebook, 
   return { id: row.id, name: row.name, color: row.color };
 }
 
+function auditMetadataField(key: "migrationPreviewSHA256" | "operationId" | "source") {
+  return isPostgresDatabase()
+    ? `CASE WHEN metadata_json IS JSON OBJECT THEN metadata_json::json ->> '${key}' END`
+    : `CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.${key}') END`;
+}
+
 export function getPageActivityEvents(userId: string, pageId: string, options: { limit?: number; offset?: number } = {}) {
   ensureDatabase();
   assertPageReadAccess(userId, pageId);
   const limit = clampInteger(options.limit, 1, 100, 25);
   const offset = clampInteger(options.offset, 0, 1_000_000_000, 0);
-  const total = Number(queryOne(`SELECT COUNT(*) AS count FROM audit_events WHERE page_id = ${sql(pageId)}`)?.count ?? 0);
+  const visibleEvents = `ae.page_id = ${sql(pageId)} AND NOT (
+    ae.actor_user_id IS NULL
+    AND ae.action IN ('page.code.assigned', 'page.code.legacy_assigned')
+    AND COALESCE(${auditMetadataField("migrationPreviewSHA256")}, '') <> ''
+  )`;
+  const total = Number(queryOne(`SELECT COUNT(*) AS count FROM audit_events ae WHERE ${visibleEvents}`)?.count ?? 0);
   const events = querySql(`
     SELECT
       ae.id,
@@ -2089,7 +2100,7 @@ export function getPageActivityEvents(userId: string, pageId: string, options: {
       ae.updated_at
     FROM audit_events ae
     LEFT JOIN users u ON u.id = ae.actor_user_id
-    WHERE ae.page_id = ${sql(pageId)}
+    WHERE ${visibleEvents}
     ORDER BY ae.updated_at DESC, ae.created_at DESC, ae.id DESC
     LIMIT ${limit} OFFSET ${offset}
   `).map(toAuditEvent);
@@ -2445,20 +2456,17 @@ export function getAdminActivityEvents(adminUserId: string, options: { limit?: n
   assertAdmin(adminUserId);
   const limit = clampInteger(options.limit, 1, 100, 30);
   const offset = clampInteger(options.offset, 0, 1_000_000_000, 0);
-  const metadataField = (key: "migrationPreviewSHA256" | "operationId" | "source") => isPostgresDatabase()
-    ? `CASE WHEN metadata_json IS JSON OBJECT THEN metadata_json::json ->> '${key}' END`
-    : `CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.${key}') END`;
   const rows = querySql(`
     WITH batch_entries AS (
       SELECT id, page_id, notebook_id, actor_user_id, created_at, updated_at,
-        CASE WHEN action='page.code.legacy_assigned' THEN 'legacy-page-codes' ELSE 'page-code-migration' END AS kind, ${metadataField("migrationPreviewSHA256")} AS batch
+        CASE WHEN action='page.code.legacy_assigned' THEN 'legacy-page-codes' ELSE 'page-code-migration' END AS kind, ${auditMetadataField("migrationPreviewSHA256")} AS batch
       FROM audit_events
       WHERE actor_user_id IS NULL AND action IN ('page.code.assigned', 'page.code.legacy_assigned', 'notebook.page_codes.updated')
       UNION ALL
       SELECT id, page_id, notebook_id, actor_user_id, created_at, updated_at,
-        'bulk-lock' AS kind, ${metadataField("operationId")} AS batch
+        'bulk-lock' AS kind, ${auditMetadataField("operationId")} AS batch
       FROM audit_events
-      WHERE action = 'page.locked' AND ${metadataField("source")} = 'authorized administrative bulk lock'
+      WHERE action = 'page.locked' AND ${auditMetadataField("source")} = 'authorized administrative bulk lock'
     ), feed AS (
       SELECT id, created_at, updated_at, NULL AS kind, NULL AS batch, actor_user_id, 0 AS pages, 0 AS notebooks
       FROM audit_events WHERE id NOT IN (SELECT id FROM batch_entries WHERE batch <> '')

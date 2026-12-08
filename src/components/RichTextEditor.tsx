@@ -37,6 +37,7 @@ import {
   ListOrdered,
   MessageSquarePlus,
   Minus,
+  Palette,
   ArrowUpRight,
   Pencil,
   Plus,
@@ -1775,12 +1776,9 @@ function TextColorMenu({ editor }: { editor: Editor }) {
         data-state={open ? "open" : "closed"}
         className={`grid size-8 place-items-center ${toolbarMenuTriggerClassName}`}
       >
-        <span
-          aria-hidden="true"
-          className="text-[15px] font-medium leading-none underline decoration-2 underline-offset-2"
-          style={{ textDecorationColor: activeOption?.swatch ?? currentColor }}
-        >
-          A
+        <span aria-hidden="true" className="inline-flex flex-col items-center gap-px">
+          <Palette size={15} />
+          <span className="h-[2px] w-3.5" style={{ backgroundColor: activeOption?.swatch ?? currentColor }} />
         </span>
       </button>
       {open ? (

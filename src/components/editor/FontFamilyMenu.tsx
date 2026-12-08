@@ -3,10 +3,10 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Type } from "lucide-react";
 import { useRef } from "react";
 import { EDITOR_FONTS, editorFontFamily } from "@/lib/editorFonts";
-import { toolbarMenuContentClassName, toolbarMenuItemClassName, toolbarMenuLabelClassName, toolbarMenuTriggerClassName, toolbarTextMenuTriggerClassName } from "./toolbarMenuStyles";
+import { toolbarIconMenuTriggerClassName, toolbarMenuContentClassName, toolbarMenuItemClassName, toolbarMenuTriggerClassName } from "./toolbarMenuStyles";
 
 export function FontFamilyMenu({ editor, commitCommand }: { editor: Editor; commitCommand: (command: () => boolean) => void }) {
   const keepEditorFocus = useRef(false);
@@ -28,9 +28,9 @@ export function FontFamilyMenu({ editor, commitCommand }: { editor: Editor; comm
           aria-label={`Font: ${selected.label}`}
           disabled={font.disabled}
           onMouseDown={(event) => event.preventDefault()}
-          className={`${toolbarTextMenuTriggerClassName} ${toolbarMenuTriggerClassName}`}
+          className={`${toolbarIconMenuTriggerClassName} ${toolbarMenuTriggerClassName}`}
         >
-          <span className={toolbarMenuLabelClassName}>Font</span>
+          <Type size={15} className="shrink-0" aria-hidden="true" />
           <ChevronDown size={12} className="shrink-0" aria-hidden="true" />
         </button>
       </DropdownMenu.Trigger>

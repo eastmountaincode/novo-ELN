@@ -37,7 +37,6 @@ import {
   ListOrdered,
   MessageSquarePlus,
   Minus,
-  Palette,
   ArrowUpRight,
   Pencil,
   Plus,
@@ -48,6 +47,7 @@ import {
   Rows3,
   Strikethrough,
   Table as TableIcon,
+  Table2,
   Trash2,
   Underline as UnderlineIcon,
   Undo2,
@@ -60,7 +60,7 @@ import { createPortal } from "react-dom";
 import { PresentationPreviewCarousel } from "@/components/PresentationPreviewCarousel";
 import { createPageReferences, referenceAtSelection } from "@/components/editor/PageReference";
 import { FontFamilyMenu } from "@/components/editor/FontFamilyMenu";
-import { toolbarMenuContentClassName, toolbarMenuItemClassName, toolbarMenuLabelClassName, toolbarMenuTriggerClassName, toolbarTextMenuTriggerClassName } from "@/components/editor/toolbarMenuStyles";
+import { toolbarIconMenuTriggerClassName, toolbarMenuContentClassName, toolbarMenuItemClassName, toolbarMenuTriggerClassName } from "@/components/editor/toolbarMenuStyles";
 import {
   bodyToEditorDocument,
   editorDocumentToBody,
@@ -639,12 +639,12 @@ export function RichTextEditor({ pageId, referenceLabel, value, onChange, onBlur
       {!readOnly || onPrint || onExportPdf || onExportArchive ? <div role="group" aria-label="Text editor controls" className="z-20 flex flex-wrap items-center gap-1 border-b border-slate-200 bg-slate-50 p-2 shadow-sm">
         {!editorInteractionBlocked ? (
           <>
-            <FontFamilyMenu editor={editor} commitCommand={commitEditorCommand} />
             <ToolbarButton active={editor.isActive("bold")} onClick={() => editor.chain().focus().toggleBold().run()} label="Bold"><Bold size={15} /></ToolbarButton>
             <ToolbarButton active={editor.isActive("italic")} onClick={() => editor.chain().focus().toggleItalic().run()} label="Italic"><Italic size={15} /></ToolbarButton>
             <ToolbarButton active={editor.isActive("underline")} onClick={() => editor.chain().focus().toggleUnderline().run()} label="Underline"><UnderlineIcon size={15} /></ToolbarButton>
             <ToolbarButton active={editor.isActive("strike")} onClick={() => editor.chain().focus().toggleStrike().run()} label="Strikethrough"><Strikethrough size={15} /></ToolbarButton>
             <TextColorMenu editor={editor} />
+            <FontFamilyMenu editor={editor} commitCommand={commitEditorCommand} />
             <ToolbarDivider />
             <ToolbarButton active={editor.isActive("heading", { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} label="Heading 1"><Heading1 size={16} /></ToolbarButton>
             <ToolbarButton active={editor.isActive("heading", { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} label="Heading 2"><Heading2 size={16} /></ToolbarButton>
@@ -655,7 +655,7 @@ export function RichTextEditor({ pageId, referenceLabel, value, onChange, onBlur
             {onCreateComment ? <ToolbarButton buttonRef={commentButtonRef} onClick={openCommentComposer} label="Add comment"><MessageSquarePlus size={15} /></ToolbarButton> : null}
             <ToolbarDivider />
             {toolbarState?.reference ? (
-              <ToolbarMenu label="Page reference" iconOnly icon={<LinkIcon size={15} />} items={[
+              <ToolbarMenu label="Page reference" icon={<LinkIcon size={15} aria-hidden="true" />} items={[
                 { label: "Show page code", icon: null, disabled: toolbarState.reference.display === "pageCode",
                   onSelect: () => setReferenceDisplay("pageCode"), focusEditor: true },
                 { label: "Show title", icon: null, disabled: toolbarState.reference.display === "title",
@@ -666,7 +666,8 @@ export function RichTextEditor({ pageId, referenceLabel, value, onChange, onBlur
             <ToolbarDivider />
             <ToolbarMenu
               label="Table"
-              icon={null}
+              icon={<Table2 size={15} className="shrink-0" aria-hidden="true" />}
+              showChevron
               items={() => [
                 {
                   label: "Insert 3 × 3 table",
@@ -1750,8 +1751,11 @@ function clearEditorDropCursor(editorDom: HTMLElement) {
 
 function TextColorMenu({ editor }: { editor: Editor }) {
   const [open, setOpen] = useState(false);
-  const currentColor = normalizeTextColor(editor.getAttributes("textStyle").color);
-  const activeOption = TEXT_COLOR_OPTIONS.find((option) => option.value === currentColor) ?? TEXT_COLOR_OPTIONS[0];
+  const currentColor = useEditorState({
+    editor,
+    selector: ({ editor: activeEditor }) => normalizeTextColor(activeEditor.getAttributes("textStyle").color),
+  });
+  const activeOption = TEXT_COLOR_OPTIONS.find((option) => option.value === currentColor);
 
   function applyTextColor(color: string) {
     if (color) editor.chain().focus().setColor(color).run();
@@ -1766,13 +1770,17 @@ function TextColorMenu({ editor }: { editor: Editor }) {
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => setOpen((value) => !value)}
         title="Text color"
-        aria-label="Text color"
+        aria-label={`Text color: ${activeOption?.label ?? "Custom"}`}
         aria-expanded={open}
-        className={`grid size-8 cursor-pointer place-items-center border text-slate-700 hover:bg-white ${currentColor ? "border-cyan-500 bg-cyan-50 text-cyan-800" : "border-transparent"}`}
+        data-state={open ? "open" : "closed"}
+        className={`grid size-8 place-items-center ${toolbarMenuTriggerClassName}`}
       >
-        <span className="relative grid size-5 place-items-center">
-          <Palette size={15} />
-          <span className="absolute -bottom-0.5 left-1/2 h-1 w-4 -translate-x-1/2 border border-white" style={{ backgroundColor: activeOption.swatch }} />
+        <span
+          aria-hidden="true"
+          className="text-[15px] font-medium leading-none underline decoration-2 underline-offset-2"
+          style={{ textDecorationColor: activeOption?.swatch ?? currentColor }}
+        >
+          A
         </span>
       </button>
       {open ? (
@@ -1785,6 +1793,7 @@ function TextColorMenu({ editor }: { editor: Editor }) {
               key={option.label}
               type="button"
               onClick={() => applyTextColor(option.value)}
+              aria-pressed={option.value === currentColor}
               className={`flex w-full cursor-pointer items-center gap-2 px-2 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 ${option.value === currentColor ? "bg-cyan-50 text-cyan-900" : ""}`}
             >
               <span className="size-3 shrink-0 rounded-full border border-slate-300" style={{ backgroundColor: option.swatch }} />
@@ -1811,14 +1820,14 @@ function ToolbarMenu({
   icon,
   items,
   align = "start",
-  iconOnly = false,
+  showChevron = false,
   disabled = false,
 }: {
   label: string;
   icon: ReactNode;
   items: ToolbarMenuItem[] | (() => ToolbarMenuItem[]);
   align?: "start" | "center" | "end";
-  iconOnly?: boolean;
+  showChevron?: boolean;
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -1833,15 +1842,10 @@ function ToolbarMenu({
           disabled={disabled}
           title={label}
           aria-label={label}
-          className={`${iconOnly ? "grid size-8 place-items-center" : toolbarTextMenuTriggerClassName} ${toolbarMenuTriggerClassName}`}
+          className={`${showChevron ? toolbarIconMenuTriggerClassName : "grid size-8 place-items-center"} ${toolbarMenuTriggerClassName}`}
         >
           {icon}
-          {!iconOnly ? (
-            <>
-              <span className={toolbarMenuLabelClassName}>{label}</span>
-              <ChevronDown size={12} aria-hidden="true" />
-            </>
-          ) : null}
+          {showChevron && <ChevronDown size={12} className="shrink-0" aria-hidden="true" />}
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
@@ -1889,7 +1893,6 @@ function ExportMenu({ onExportPdf, onExportArchive, exporting }: { onExportPdf?:
       icon={exporting ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
       items={items}
       align="end"
-      iconOnly
       disabled={exporting}
     />
   );

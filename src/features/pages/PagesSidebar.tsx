@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, ChevronLeft, ChevronRight, Filter, Flag, Loader2, Plus, Search, SlidersHorizontal, Tag, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PageCard } from "@/features/pages/PageCard";
 import { sortNotebookPages, type PageSortKey } from "@/features/pages/pageSorting";
 import { getPageStatusLabel, PAGE_STATUS_OPTIONS, StatusDot } from "@/features/pages/PageStatus";
@@ -31,7 +31,7 @@ const PAGE_SORT_OPTIONS: Array<{ key: PageSortKey; label: string }> = [
 
 const PAGE_SORT_STORAGE_KEY = "novo.pageSortKey";
 
-export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, pageMenuId, setPageMenuId, selectPage, createNewPage, pageCodeRevision, creatingPage, canEdit, deletePage, movePage, duplicatePage, duplicatingPageId, searchTagSuggestions, collapsed, toggleCollapsed }: { selectedProject?: Project; selectedNotebook?: Notebook; selectedPage?: PageEntry; pageMenuId: string | null; setPageMenuId: (id: string | null) => void; selectPage: (project: Project, notebook: Notebook, page: PageEntry) => void; createNewPage: () => void; pageCodeRevision: number; creatingPage: boolean; canEdit: boolean; deletePage: (page: PageEntry) => void; movePage: (page: PageEntry) => void; duplicatePage: (page: PageEntry) => void; duplicatingPageId: string; searchTagSuggestions: string[]; collapsed: boolean; toggleCollapsed: () => void }) {
+export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, alignSelectedPageToTop, pageMenuId, setPageMenuId, selectPage, createNewPage, pageCodeRevision, creatingPage, canEdit, deletePage, movePage, duplicatePage, duplicatingPageId, searchTagSuggestions, collapsed, toggleCollapsed }: { selectedProject?: Project; selectedNotebook?: Notebook; selectedPage?: PageEntry; alignSelectedPageToTop: boolean; pageMenuId: string | null; setPageMenuId: (id: string | null) => void; selectPage: (project: Project, notebook: Notebook, page: PageEntry) => void; createNewPage: () => void; pageCodeRevision: number; creatingPage: boolean; canEdit: boolean; deletePage: (page: PageEntry) => void; movePage: (page: PageEntry) => void; duplicatePage: (page: PageEntry) => void; duplicatingPageId: string; searchTagSuggestions: string[]; collapsed: boolean; toggleCollapsed: () => void }) {
   const pages = useMemo(() => selectedNotebook?.pages ?? [], [selectedNotebook]);
   const [preferredSortKey, setPreferredSortKey] = useState<PageSortKey>(readStoredPageSortKey);
   const [sortOptionsOpen, setSortOptionsOpen] = useState(false);
@@ -267,17 +267,23 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [collapsed, filterOptionsOpen, notebookSearchOpen, pageMenuId, selectPage, selectedNotebook, selectedPage?.id, selectedProject, sortOptionsOpen, sortedPages]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (collapsed || !selectedPage?.id) return;
     const list = pageListRef.current;
     if (!list) return;
     const selectedCard = list.querySelector<HTMLElement>(`[data-page-card-id="${CSS.escape(selectedPage.id)}"]`);
     if (!selectedCard) return;
+    if (alignSelectedPageToTop) {
+      const paddingTop = parseFloat(getComputedStyle(list).paddingTop);
+      const cardOffset = selectedCard.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      list.scrollTo({ top: list.scrollTop + cardOffset - list.clientTop - paddingTop, behavior: "instant" });
+      return;
+    }
     const frame = window.requestAnimationFrame(() => {
       selectedCard.scrollIntoView({ block: "nearest", behavior: "smooth" });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [collapsed, selectedNotebook?.id, selectedPage?.id]);
+  }, [alignSelectedPageToTop, collapsed, selectedNotebook?.id, selectedPage?.id]);
 
   function toggleTagFilter(tag: string) {
     setSelectedTags((current) => current.some((selected) => selected.toLowerCase() === tag.toLowerCase()) ? current.filter((selected) => selected.toLowerCase() !== tag.toLowerCase()) : [...current, tag]);

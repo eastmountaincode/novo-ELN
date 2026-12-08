@@ -100,6 +100,7 @@ export default function Home() {
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [selectedNotebookId, setSelectedNotebookId] = useState("");
   const [selectedPageId, setSelectedPageId] = useState("");
+  const [linkedPageId, setLinkedPageId] = useState("");
   const [query, setQuery] = useState("");
   const [searchFilters, setSearchFilters] = useState<SearchAdvancedFilters>(emptySearchAdvancedFilters);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -140,12 +141,13 @@ export default function Home() {
   const workspaceEpochRef = useRef(0);
   const pendingNotebookColorSaves = useRef(new Map<string, NotebookColorSave>());
 
-  const applyPageSelection = useCallback((selection: PageSelection, urlMode: "none" | "push" | "replace" = "none") => {
+  const applyPageSelection = useCallback((selection: PageSelection, urlMode: "none" | "push" | "replace" = "none", fromLink = false) => {
     setPageMenuId(null);
     setActiveView("project");
     setSelectedProjectId(selection.project.id);
     setSelectedNotebookId(selection.notebook.id);
     setSelectedPageId(selection.page.id);
+    setLinkedPageId(fromLink ? selection.page.id : "");
     setExpandedProjectIds((current) => new Set(current).add(selection.project.id));
     if (urlMode !== "none") writePageUrl(selection.page.id, urlMode);
   }, []);
@@ -201,7 +203,7 @@ export default function Home() {
 
     const linkedSelection = findPageSelection(data, readPageIdFromUrl());
     if (linkedSelection) {
-      applyPageSelection(linkedSelection, "replace");
+      applyPageSelection(linkedSelection, "replace", true);
       return;
     }
 
@@ -311,7 +313,7 @@ export default function Home() {
       }
       const selection = findPageSelection(currentWorkspace, readPageIdFromUrl());
       if (selection) {
-        applyPageSelection(selection);
+        applyPageSelection(selection, "none", true);
         return;
       }
       const notebookSelection = findNotebookSelection(currentWorkspace, readNotebookIdFromUrl());
@@ -1261,6 +1263,7 @@ export default function Home() {
               selectedProject={selectedProject}
               selectedNotebook={selectedNotebook}
               selectedPage={selectedPage}
+              alignSelectedPageToTop={selectedPage?.id === linkedPageId}
               pageMenuId={pageMenuId}
               setPageMenuId={setPageMenuId}
               selectPage={selectPage}

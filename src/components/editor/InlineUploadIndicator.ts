@@ -99,8 +99,15 @@ function renderIndicator({ position, message, failed }: IndicatorOptions): Uploa
       const percent = Math.floor(Math.min(1, Math.max(0, fraction)) * progress.max);
       if (progress.getAttribute("value") !== String(percent)) {
         progress.value = percent;
-        ring.style.setProperty("--inline-upload-progress", `${percent}%`);
-        ring.classList.remove("motion-safe:animate-spin");
+        if (percent === progress.max) {
+          progress.remove();
+          ring.remove();
+          element.setAttribute("role", "status");
+          label.removeAttribute("aria-hidden");
+        } else {
+          ring.style.setProperty("--inline-upload-progress", `${percent}%`);
+          ring.classList.remove("motion-safe:animate-spin");
+        }
       }
       if (label.textContent !== nextMessage) {
         label.textContent = nextMessage;

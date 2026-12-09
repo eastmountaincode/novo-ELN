@@ -91,7 +91,7 @@ type RichTextEditorProps = {
   value: string;
   onChange: (value: string) => void;
   onBlur: (value: string) => void;
-  uploadInlineFile: (file: File, blockType: BlockType) => Promise<Attachment | null>;
+  uploadInlineFile: (file: File, blockType: BlockType, onProgress: (fraction: number) => void) => Promise<Attachment | null>;
   onInlineAttachmentInserted: (attachment: Attachment, body: string) => void;
   openSpreadsheet: (attachment: InlineAttachmentAttrs, onSaved?: (attachment: InlineAttachmentAttrs) => void) => void;
   openPresentation: (attachment: InlineAttachmentAttrs) => void;
@@ -616,16 +616,25 @@ export function RichTextEditor({ pageId, referenceLabel, value, onChange, onBlur
       const dropPosition = editor.view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ?? editor.state.doc.content.size;
       clearEditorDropCursor(editor.view.dom);
       const uploadId = ++nextUploadId.current;
-      setInlineUploadIndicator(editor, uploadId, { position: dropPosition, message: `Uploading ${droppedFileLabel(files)}…` });
+      const label = droppedFileLabel(files);
+      const updateProgress = setInlineUploadIndicator(editor, uploadId, { position: dropPosition, message: `Uploading ${label}…` });
+      let totalBytes = files.reduce((sum, file) => sum + Math.max(1, file.size), 0);
+      let completedBytes = 0;
       const failed: File[] = [];
       for (const file of files) {
-        const attachment = await uploadInlineFile(file, blockTypeForDroppedFile(file)).catch(() => null);
+        const fileBytes = Math.max(1, file.size);
+        const attachment = await uploadInlineFile(file, blockTypeForDroppedFile(file), (fraction) => {
+          const batchProgress = (completedBytes + fileBytes * fraction) / totalBytes;
+          updateProgress?.(batchProgress, batchProgress === 1 ? `Attaching ${label}…` : undefined);
+        }).catch(() => null);
         if (editor.isDestroyed) return;
         if (editorInteractionBlockedRef.current) break;
         if (!attachment) {
           failed.push(file);
+          totalBytes -= fileBytes;
           continue;
         }
+        completedBytes += fileBytes;
         const position = inlineUploadIndicatorPosition(editor, uploadId);
         if (position === undefined) break;
         const body = insertAttachmentCard(attachmentToInlineAttrs(attachment), position, false);

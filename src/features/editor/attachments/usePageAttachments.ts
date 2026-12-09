@@ -15,6 +15,24 @@ export type PendingAttachmentUpload = {
   status: "uploading" | "failed";
 };
 
+function postInlineAttachment(url: string, form: FormData, onProgress: (fraction: number) => void): Promise<Attachment | null> {
+  return new Promise((resolve) => {
+    const request = new XMLHttpRequest();
+    request.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+    });
+    request.upload.addEventListener("load", () => onProgress(1));
+    request.open("POST", url);
+    request.responseType = "json";
+    request.addEventListener("load", () => {
+      const body = request.response as { attachment?: Attachment } | null;
+      resolve(request.status >= 200 && request.status < 300 ? body?.attachment ?? null : null);
+    });
+    request.addEventListener("loadend", () => resolve(null));
+    request.send(form);
+  });
+}
+
 type UsePageAttachmentsOptions = {
   page: PageEntry;
   canEdit: boolean;
@@ -118,16 +136,14 @@ export function usePageAttachments({
     return mutation ? await mutation : false;
   }
 
-  async function uploadInlineFile(file: File, blockType: BlockType) {
+  async function uploadInlineFile(file: File, blockType: BlockType, onProgress: (fraction: number) => void) {
     if (!canEdit) return null;
     const mutation = runPageMutation(async ({ canApplyEditorChange }) => {
       try {
         const form = new FormData();
         form.set("file", file);
         form.set("blockType", blockType);
-        const response = await fetch(`/api/pages/${page.id}/attachments`, { method: "POST", body: form });
-        const body = (await response.json().catch(() => null)) as { attachment?: Attachment } | null;
-        const attachment = response.ok ? body?.attachment ?? null : null;
+        const attachment = await postInlineAttachment(`/api/pages/${page.id}/attachments`, form, onProgress);
         if (!attachment) return null;
         updatePage(page.id, (current) => addAttachmentToPage(current, attachment));
         return canApplyEditorChange() ? attachment : null;

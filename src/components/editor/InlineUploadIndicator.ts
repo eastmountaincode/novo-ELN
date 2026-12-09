@@ -4,9 +4,12 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 type UploadIndicator = {
   position: number;
-  message: string;
+  element: HTMLSpanElement;
   failed?: boolean;
+  updateProgress?: (fraction: number, message?: string) => void;
 };
+
+type IndicatorOptions = Pick<UploadIndicator, "position" | "failed"> & { message: string };
 
 type IndicatorChange = { id: number; indicator: UploadIndicator | null };
 
@@ -43,7 +46,7 @@ export const InlineUploadIndicator = Extension.create({
             const indicators = uploadIndicatorKey.getState(state);
             if (!indicators?.size) return null;
             return DecorationSet.create(state.doc, Array.from(indicators, ([id, indicator]) =>
-              Decoration.widget(indicator.position, () => renderIndicator(indicator), { key: `${id}-${indicator.message}` }),
+              Decoration.widget(indicator.position, indicator.element, { key: `${id}-${indicator.failed ? "failed" : "uploading"}` }),
             ));
           },
         },
@@ -52,37 +55,57 @@ export const InlineUploadIndicator = Extension.create({
   },
 });
 
-export function setInlineUploadIndicator(editor: Editor, id: number, indicator: UploadIndicator | null) {
+export function setInlineUploadIndicator(editor: Editor, id: number, options: IndicatorOptions | null) {
+  const indicator = options ? renderIndicator(options) : null;
   editor.view.dispatch(editor.state.tr.setMeta(uploadIndicatorKey, { id, indicator } satisfies IndicatorChange));
+  return indicator?.updateProgress;
 }
 
 export function inlineUploadIndicatorPosition(editor: Editor, id: number) {
   return uploadIndicatorKey.getState(editor.state)?.get(id)?.position;
 }
 
-function renderIndicator({ message, failed }: UploadIndicator) {
-  const indicator = document.createElement("span");
-  indicator.className = [
+function renderIndicator({ position, message, failed }: IndicatorOptions): UploadIndicator {
+  const element = document.createElement("span");
+  element.className = [
     "inline-flex max-w-full items-center gap-1.5 border px-2 py-0.5 align-middle text-xs font-medium",
     failed ? "border-rose-200 bg-rose-50 text-rose-700" : "border-slate-200 bg-slate-50 text-slate-600",
   ].join(" ");
-  indicator.dataset.inlineUploadIndicator = failed ? "failed" : "uploading";
+  element.dataset.inlineUploadIndicator = failed ? "failed" : "uploading";
 
   const label = document.createElement("span");
   label.className = "min-w-0 truncate";
   label.textContent = message;
   if (failed) {
-    indicator.setAttribute("role", "alert");
-  } else {
-    const progress = document.createElement("progress");
-    progress.className = "sr-only";
-    progress.setAttribute("aria-label", message);
-    const spinner = document.createElement("span");
-    spinner.className = "size-3 shrink-0 rounded-full border-2 border-slate-300 border-t-slate-600 motion-safe:animate-spin";
-    spinner.setAttribute("aria-hidden", "true");
-    label.setAttribute("aria-hidden", "true");
-    indicator.append(progress, spinner);
+    element.setAttribute("role", "alert");
+    element.append(label);
+    return { position, element, failed };
   }
-  indicator.append(label);
-  return indicator;
+
+  const progress = document.createElement("progress");
+  progress.className = "sr-only";
+  progress.max = 100;
+  progress.setAttribute("aria-label", message);
+  const ring = document.createElement("span");
+  ring.className = "novo-inline-upload-ring size-3.5 shrink-0 motion-safe:animate-spin";
+  ring.setAttribute("aria-hidden", "true");
+  label.setAttribute("aria-hidden", "true");
+  element.append(progress, ring, label);
+
+  return {
+    position,
+    element,
+    updateProgress(fraction, nextMessage = message) {
+      const percent = Math.floor(Math.min(1, Math.max(0, fraction)) * progress.max);
+      if (progress.getAttribute("value") !== String(percent)) {
+        progress.value = percent;
+        ring.style.setProperty("--inline-upload-progress", `${percent}%`);
+        ring.classList.remove("motion-safe:animate-spin");
+      }
+      if (label.textContent !== nextMessage) {
+        label.textContent = nextMessage;
+        progress.setAttribute("aria-label", nextMessage);
+      }
+    },
+  };
 }

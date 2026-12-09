@@ -16,6 +16,7 @@ import { FontFamily, TextStyle } from "@tiptap/extension-text-style";
 import Underline from "@tiptap/extension-underline";
 import {
   Bold,
+  CalendarPlus,
   ChevronDown,
   Code,
   Columns3,
@@ -152,18 +153,21 @@ const EditorTabBehavior = Extension.create({
   },
 });
 
+function formatToday(options: Pick<Intl.DateTimeFormatOptions, "month" | "day">) {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    ...options,
+  }).format(new Date());
+}
+
 const InsertDateShortcut = Extension.create({
   name: "insertDateShortcut",
   addKeyboardShortcuts() {
     return {
       "Mod-Shift-d": () => {
         if (!this.editor.isEditable) return false;
-        const date = new Intl.DateTimeFormat("en-US", {
-          timeZone: "America/New_York",
-          month: "long",
-          day: "numeric",
-          year: "numeric",
-        }).format(new Date());
+        const date = formatToday({ month: "long", day: "numeric" });
         return this.editor.commands.insertContent(date);
       },
     };
@@ -685,6 +689,15 @@ export function RichTextEditor({ pageId, referenceLabel, value, onChange, onBlur
             ) : <ToolbarButton active={editor.isActive("link")} onClick={setLink} label="Link"><LinkIcon size={15} /></ToolbarButton>}
             <ToolbarButton onClick={() => editor.chain().focus().unsetLink().run()} label="Remove link"><Unlink size={15} /></ToolbarButton>
             <ToolbarDivider />
+            <ToolbarButton
+              label="Insert today's date"
+              onClick={() => {
+                const date = formatToday({ month: "2-digit", day: "2-digit" });
+                commitEditorCommand(() => editor.chain().focus().insertContent(date).run());
+              }}
+            >
+              <CalendarPlus size={15} aria-hidden="true" />
+            </ToolbarButton>
             <ToolbarMenu
               label="Table"
               icon={<Table2 size={15} className="shrink-0" aria-hidden="true" />}

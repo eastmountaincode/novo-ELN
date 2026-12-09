@@ -616,16 +616,14 @@ export function RichTextEditor({ pageId, referenceLabel, value, onChange, onBlur
       const dropPosition = editor.view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ?? editor.state.doc.content.size;
       clearEditorDropCursor(editor.view.dom);
       const uploadId = ++nextUploadId.current;
-      const label = droppedFileLabel(files);
-      const updateProgress = setInlineUploadIndicator(editor, uploadId, { position: dropPosition, message: `Uploading ${label}…` });
+      const updateProgress = setInlineUploadIndicator(editor, uploadId, { position: dropPosition, ...droppedFileIdentity(files) });
       let totalBytes = files.reduce((sum, file) => sum + Math.max(1, file.size), 0);
       let completedBytes = 0;
       const failed: File[] = [];
       for (const file of files) {
         const fileBytes = Math.max(1, file.size);
         const attachment = await uploadInlineFile(file, blockTypeForDroppedFile(file), (fraction) => {
-          const batchProgress = (completedBytes + fileBytes * fraction) / totalBytes;
-          updateProgress?.(batchProgress, batchProgress === 1 ? `Attaching ${label}…` : undefined);
+          updateProgress?.((completedBytes + fileBytes * fraction) / totalBytes);
         }).catch(() => null);
         if (editor.isDestroyed) return;
         if (editorInteractionBlockedRef.current) break;
@@ -642,7 +640,7 @@ export function RichTextEditor({ pageId, referenceLabel, value, onChange, onBlur
       }
       const position = inlineUploadIndicatorPosition(editor, uploadId);
       setInlineUploadIndicator(editor, uploadId, failed.length > 0 && position !== undefined && !editorInteractionBlockedRef.current
-        ? { position, message: `Couldn’t upload ${droppedFileLabel(failed)}`, failed: true }
+        ? { position, ...droppedFileIdentity(failed), failed: true }
         : null);
       return;
     }
@@ -863,8 +861,10 @@ function hasExternalFilePayload(dataTransfer: DataTransfer) {
   return Array.from(dataTransfer.types).includes("Files");
 }
 
-function droppedFileLabel(files: File[]) {
-  return files.length === 1 ? files[0].name : `${files.length} files`;
+function droppedFileIdentity(files: File[]) {
+  const name = files.length === 1 ? files[0].name : `${files.length} files`;
+  const size = files.reduce((sum, file) => sum + file.size, 0);
+  return { name, sizeLabel: formatBytes(size) };
 }
 
 function acceptListMatchesFile(file: File, accept: string) {

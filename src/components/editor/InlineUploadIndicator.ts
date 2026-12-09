@@ -6,10 +6,10 @@ type UploadIndicator = {
   position: number;
   element: HTMLSpanElement;
   failed?: boolean;
-  updateProgress?: (fraction: number, message?: string) => void;
+  updateProgress?: (fraction: number) => void;
 };
 
-type IndicatorOptions = Pick<UploadIndicator, "position" | "failed"> & { message: string };
+type IndicatorOptions = Pick<UploadIndicator, "position" | "failed"> & { name: string; sizeLabel: string };
 
 type IndicatorChange = { id: number; indicator: UploadIndicator | null };
 
@@ -65,37 +65,43 @@ export function inlineUploadIndicatorPosition(editor: Editor, id: number) {
   return uploadIndicatorKey.getState(editor.state)?.get(id)?.position;
 }
 
-function renderIndicator({ position, message, failed }: IndicatorOptions): UploadIndicator {
+function renderIndicator({ position, name, sizeLabel, failed }: IndicatorOptions): UploadIndicator {
   const element = document.createElement("span");
-  element.className = [
-    "inline-flex max-w-full items-center gap-1.5 border px-2 py-0.5 align-middle text-xs font-medium",
-    failed ? "border-rose-200 bg-rose-50 text-rose-700" : "border-slate-200 bg-slate-50 text-slate-600",
-  ].join(" ");
+  element.className = "attachment-frame attachment-header inline-flex items-center gap-2 align-middle";
   element.dataset.inlineUploadIndicator = failed ? "failed" : "uploading";
 
-  const label = document.createElement("span");
-  label.className = "min-w-0 truncate";
-  label.textContent = message;
+  const filename = document.createElement("span");
+  filename.className = "attachment-file-name";
+  filename.textContent = name;
+  filename.title = name;
+  const size = document.createElement("span");
+  size.className = "attachment-file-size whitespace-nowrap";
+  size.textContent = sizeLabel;
+  const status = document.createElement("span");
+  status.className = "attachment-file-size whitespace-nowrap";
+  status.textContent = "Uploading…";
   if (failed) {
+    status.className = "shrink-0 whitespace-nowrap text-xs text-rose-700";
+    status.textContent = "Upload failed";
     element.setAttribute("role", "alert");
-    element.append(label);
+    element.append(filename, size, status);
     return { position, element, failed };
   }
 
   const progress = document.createElement("progress");
   progress.className = "sr-only";
   progress.max = 100;
-  progress.setAttribute("aria-label", message);
+  progress.setAttribute("aria-label", `Uploading ${name}…`);
   const ring = document.createElement("span");
   ring.className = "novo-inline-upload-ring size-3.5 shrink-0 motion-safe:animate-spin";
   ring.setAttribute("aria-hidden", "true");
-  label.setAttribute("aria-hidden", "true");
-  element.append(progress, ring, label);
+  status.setAttribute("aria-hidden", "true");
+  element.append(filename, size, progress, ring, status);
 
   return {
     position,
     element,
-    updateProgress(fraction, nextMessage = message) {
+    updateProgress(fraction) {
       const percent = Math.floor(Math.min(1, Math.max(0, fraction)) * progress.max);
       if (progress.getAttribute("value") !== String(percent)) {
         progress.value = percent;
@@ -103,15 +109,12 @@ function renderIndicator({ position, message, failed }: IndicatorOptions): Uploa
           progress.remove();
           ring.remove();
           element.setAttribute("role", "status");
-          label.removeAttribute("aria-hidden");
+          status.removeAttribute("aria-hidden");
+          status.textContent = "Attaching…";
         } else {
           ring.style.setProperty("--inline-upload-progress", `${percent}%`);
           ring.classList.remove("motion-safe:animate-spin");
         }
-      }
-      if (label.textContent !== nextMessage) {
-        label.textContent = nextMessage;
-        progress.setAttribute("aria-label", nextMessage);
       }
     },
   };

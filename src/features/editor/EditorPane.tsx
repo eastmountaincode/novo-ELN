@@ -186,8 +186,6 @@ export function EditorPane({
     page,
     canEdit: effectiveCanEdit,
     updatePage,
-    reportSaveStatus: pageController.reportSaveStatus,
-    successStatusClearAfterMs: pageController.successStatusClearAfterMs,
     runPageMutation: pageController.runExternalMutation,
     canApplyEditorMutation: pageController.canApplyEditorMutation,
     removeAttachmentFromDraft: pageController.removeAttachmentFromDraft,

@@ -15,14 +15,10 @@ export type PendingAttachmentUpload = {
   status: "uploading" | "failed";
 };
 
-type SaveStatusReporter = (status: string, options?: { clearAfterMs?: number }) => void;
-
 type UsePageAttachmentsOptions = {
   page: PageEntry;
   canEdit: boolean;
   updatePage: (pageId: string, updater: PageUpdater) => void;
-  reportSaveStatus: SaveStatusReporter;
-  successStatusClearAfterMs: number;
   runPageMutation: <T>(
     mutation: (context: ExternalMutationContext) => Promise<T>,
   ) => Promise<T> | null;
@@ -34,8 +30,6 @@ export function usePageAttachments({
   page,
   canEdit,
   updatePage,
-  reportSaveStatus,
-  successStatusClearAfterMs,
   runPageMutation,
   canApplyEditorMutation,
   removeAttachmentFromDraft,
@@ -127,20 +121,17 @@ export function usePageAttachments({
   async function uploadInlineFile(file: File, blockType: BlockType) {
     if (!canEdit) return null;
     const mutation = runPageMutation(async ({ canApplyEditorChange }) => {
-      const form = new FormData();
-      form.set("file", file);
-      form.set("blockType", blockType);
-      reportSaveStatus("Uploading");
       try {
+        const form = new FormData();
+        form.set("file", file);
+        form.set("blockType", blockType);
         const response = await fetch(`/api/pages/${page.id}/attachments`, { method: "POST", body: form });
         const body = (await response.json().catch(() => null)) as { attachment?: Attachment } | null;
         const attachment = response.ok ? body?.attachment ?? null : null;
-        reportSaveStatus(attachment ? "Uploaded" : "Upload failed", attachment ? { clearAfterMs: successStatusClearAfterMs } : {});
         if (!attachment) return null;
         updatePage(page.id, (current) => addAttachmentToPage(current, attachment));
         return canApplyEditorChange() ? attachment : null;
       } catch {
-        reportSaveStatus("Upload failed");
         return null;
       }
     });

@@ -430,9 +430,6 @@ export function createPageEditingSession({
       if (dirtyBody === null && !bodyQueue.hasPending()) latestBodyDraft = page.body;
       if (!tagQueue.hasPending()) persistedTags = [...page.tags];
     },
-    reportSaveStatus(status: string, options: SaveStatusOptions = {}) {
-      setStatus("attachments", status, options);
-    },
     visibleSaveStatus() {
       return selectVisibleSaveStatus([...statusEntries.values()]);
     },

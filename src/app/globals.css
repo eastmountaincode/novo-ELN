@@ -122,6 +122,31 @@ input:disabled {
   overflow-wrap: anywhere;
 }
 
+.novo-inline-upload-ring {
+  --upload-ring-fill: currentColor;
+  --upload-ring-track: var(--color-slate-300);
+  border-radius: 50%;
+  background: conic-gradient(var(--upload-ring-fill) var(--inline-upload-progress, 25%), var(--upload-ring-track) 0);
+  mask-image: radial-gradient(farthest-side, transparent calc(100% - 2px), black calc(100% - 1.5px));
+}
+
+@supports (background-clip: border-area) {
+  .novo-inline-upload-ring {
+    border: 2px solid transparent;
+    background-origin: border-box;
+    background-clip: border-area;
+    mask-image: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .novo-inline-upload-ring {
+    forced-color-adjust: none;
+    --upload-ring-fill: CanvasText;
+    --upload-ring-track: GrayText;
+  }
+}
+
 .rich-text-surface p,
 .rich-text-surface h1,
 .rich-text-surface h2,

@@ -204,7 +204,7 @@ describe("page save status arbitration", () => {
   it("keeps an unsaved body visible over unrelated successful work", () => {
     expect(selectVisibleSaveStatus([
       entry("body", "Unsaved", 1),
-      entry("attachments", "Uploaded", 2),
+      entry("metadata", "Saved", 2),
       entry("tags", "Saved", 3),
     ])).toBe("Unsaved");
   });
@@ -213,15 +213,15 @@ describe("page save status arbitration", () => {
     expect(selectVisibleSaveStatus([
       entry("tags", "Tag save failed", 1),
       entry("body", "Saved", 2),
-      entry("attachments", "Uploading", 3),
+      entry("metadata", "Saving...", 3),
     ])).toBe("Tag save failed");
   });
 
   it("uses the newest status when priorities are equal", () => {
     expect(selectVisibleSaveStatus([
       entry("body", "Saved", 4),
-      entry("attachments", "Uploaded", 7),
-    ])).toBe("Uploaded");
+      entry("metadata", "Changes saved", 7),
+    ])).toBe("Changes saved");
   });
 });
 

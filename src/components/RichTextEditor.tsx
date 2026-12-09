@@ -61,6 +61,7 @@ import { createPortal } from "react-dom";
 import { PresentationPreviewCarousel } from "@/components/PresentationPreviewCarousel";
 import { createPageReferences, referenceAtSelection } from "@/components/editor/PageReference";
 import { FontFamilyMenu } from "@/components/editor/FontFamilyMenu";
+import { InlineUploadIndicator, inlineUploadIndicatorPosition, setInlineUploadIndicator } from "@/components/editor/InlineUploadIndicator";
 import { toolbarIconMenuTriggerClassName, toolbarMenuContentClassName, toolbarMenuItemClassName, toolbarMenuTriggerClassName } from "@/components/editor/toolbarMenuStyles";
 import {
   bodyToEditorDocument,
@@ -90,7 +91,7 @@ type RichTextEditorProps = {
   value: string;
   onChange: (value: string) => void;
   onBlur: (value: string) => void;
-  uploadInlineFile: (file: File, blockType: BlockType) => Promise<Attachment | null>;
+  uploadInlineFile: (file: File, blockType: BlockType, onProgress: (fraction: number) => void) => Promise<Attachment | null>;
   onInlineAttachmentInserted: (attachment: Attachment, body: string) => void;
   openSpreadsheet: (attachment: InlineAttachmentAttrs, onSaved?: (attachment: InlineAttachmentAttrs) => void) => void;
   openPresentation: (attachment: InlineAttachmentAttrs) => void;
@@ -238,6 +239,7 @@ export function attachmentToInlineAttrs(attachment: Attachment): InlineAttachmen
 
 export function RichTextEditor({ pageId, referenceLabel, value, onChange, onBlur, uploadInlineFile, onInlineAttachmentInserted, openSpreadsheet, openPresentation, onPrint, onExportPdf, onExportArchive, exporting = false, onCreateComment, onDiscardComment, runEditorMutation, editorBusy = false, onSelectCommentThread, commentThreadToRemove = "", onCommentThreadRemoved, readOnly = false }: RichTextEditorProps) {
   const lastPageId = useRef(pageId);
+  const nextUploadId = useRef(0);
   const [pageReferences] = useState(() => createPageReferences(pageId, referenceLabel));
   const dirty = useRef(false);
   const initialCanonicalBody = useRef<string | null>(null);
@@ -296,6 +298,7 @@ export function RichTextEditor({ pageId, referenceLabel, value, onChange, onBlur
         types: ["textStyle"],
       }),
       CommentDraftSelectionHighlight,
+      InlineUploadIndicator,
       CommentMark,
       Link.configure({
         autolink: true,
@@ -581,17 +584,15 @@ export function RichTextEditor({ pageId, referenceLabel, value, onChange, onBlur
     }
   }
 
-  function insertAttachmentCard(attrs: InlineAttachmentAttrs, position?: number) {
-    if (!editor || readOnly || editorBusy || commentSubmitting) return;
-    const content = { type: "attachmentCard", attrs };
-    if (typeof position === "number") {
-      editor.chain().focus().insertContentAt(position, content).run();
-    } else {
-      editor.chain().focus().insertContent(content).run();
-    }
+  function insertAttachmentCard(attrs: InlineAttachmentAttrs, position: number, moveSelection = true) {
+    if (!editor || editorInteractionBlockedRef.current) return;
+    const chain = editor.chain();
+    if (moveSelection) chain.focus();
+    if (!chain.insertContentAt(position, { type: "attachmentCard", attrs }, { updateSelection: moveSelection }).run()) return;
     const body = editorDocumentToBody(editor.getJSON());
     onChange(body);
     onBlur(body);
+    return body;
   }
 
   function handleEditorDragOver(event: DragEvent<HTMLDivElement>) {
@@ -613,15 +614,34 @@ export function RichTextEditor({ pageId, referenceLabel, value, onChange, onBlur
       event.preventDefault();
       event.stopPropagation();
       const dropPosition = editor.view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ?? editor.state.doc.content.size;
-      let insertPosition = dropPosition;
-      for (const file of files) {
-        const attachment = await uploadInlineFile(file, blockTypeForDroppedFile(file));
-        if (!attachment || editor.isDestroyed || editorInteractionBlockedRef.current) continue;
-        insertAttachmentCard(attachmentToInlineAttrs(attachment), insertPosition);
-        onInlineAttachmentInserted(attachment, editorDocumentToBody(editor.getJSON()));
-        insertPosition += 1;
-      }
       clearEditorDropCursor(editor.view.dom);
+      const uploadId = ++nextUploadId.current;
+      const updateProgress = setInlineUploadIndicator(editor, uploadId, { position: dropPosition, ...droppedFileIdentity(files) });
+      let totalBytes = files.reduce((sum, file) => sum + Math.max(1, file.size), 0);
+      let completedBytes = 0;
+      const failed: File[] = [];
+      for (const file of files) {
+        const fileBytes = Math.max(1, file.size);
+        const attachment = await uploadInlineFile(file, blockTypeForDroppedFile(file), (fraction) => {
+          updateProgress?.((completedBytes + fileBytes * fraction) / totalBytes);
+        }).catch(() => null);
+        if (editor.isDestroyed) return;
+        if (editorInteractionBlockedRef.current) break;
+        if (!attachment) {
+          failed.push(file);
+          totalBytes -= fileBytes;
+          continue;
+        }
+        completedBytes += fileBytes;
+        const position = inlineUploadIndicatorPosition(editor, uploadId);
+        if (position === undefined) break;
+        const body = insertAttachmentCard(attachmentToInlineAttrs(attachment), position, false);
+        if (body !== undefined) onInlineAttachmentInserted(attachment, body);
+      }
+      const position = inlineUploadIndicatorPosition(editor, uploadId);
+      setInlineUploadIndicator(editor, uploadId, failed.length > 0 && position !== undefined && !editorInteractionBlockedRef.current
+        ? { position, ...droppedFileIdentity(failed), failed: true }
+        : null);
       return;
     }
     const attrs = parseInlineAttachmentDrag(event.dataTransfer);
@@ -839,6 +859,12 @@ function hasInlineAttachmentPayload(dataTransfer: DataTransfer) {
 
 function hasExternalFilePayload(dataTransfer: DataTransfer) {
   return Array.from(dataTransfer.types).includes("Files");
+}
+
+function droppedFileIdentity(files: File[]) {
+  const name = files.length === 1 ? files[0].name : `${files.length} files`;
+  const size = files.reduce((sum, file) => sum + file.size, 0);
+  return { name, sizeLabel: formatBytes(size) };
 }
 
 function acceptListMatchesFile(file: File, accept: string) {

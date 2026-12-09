@@ -4,9 +4,7 @@ import { normalizeTagList, tagListsEqual } from "@/lib/tags";
 import type { PageEntry } from "@/lib/types";
 import {
   getPageEditingSession,
-  SUCCESS_STATUS_CLEAR_AFTER_MS,
   type PageContentPatch,
-  type SaveStatusOptions,
 } from "./pageEditingSession";
 
 type UsePageEditorControllerOptions = {
@@ -72,17 +70,11 @@ export function usePageEditorController({
     return session.setLocked(locked);
   }
 
-  function reportSaveStatus(status: string, options: SaveStatusOptions = {}) {
-    session.reportSaveStatus(status, options);
-  }
-
   return {
     canEdit: effectiveCanEdit,
     locking,
     editorBody: session.editorBody(page.body),
     saving: session.visibleSaveStatus(),
-    successStatusClearAfterMs: SUCCESS_STATUS_CLEAR_AFTER_MS,
-    reportSaveStatus,
     patchSelectedPage,
     markBodyUnsaved,
     savePage,

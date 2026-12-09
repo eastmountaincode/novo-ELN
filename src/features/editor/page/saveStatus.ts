@@ -1,4 +1,4 @@
-export type SaveStatusChannel = "attachments" | "body" | "metadata" | "tags";
+export type SaveStatusChannel = "body" | "metadata" | "tags";
 
 export type SaveStatusEntry = {
   channel: SaveStatusChannel;
@@ -10,7 +10,7 @@ function statusPriority(message: string) {
   const normalized = message.trim().toLowerCase();
   if (normalized.includes("failed")) return 4;
   if (normalized === "unsaved") return 3;
-  if (normalized === "saving..." || normalized === "uploading") return 2;
+  if (normalized === "saving...") return 2;
   return normalized ? 1 : 0;
 }
 

@@ -538,7 +538,7 @@ export function EditorPane({
                 className={`min-w-0 flex-1 resize-none overflow-hidden break-words bg-transparent text-slate-950 outline-none [overflow-wrap:anywhere] ${effectiveCanEdit ? "" : "cursor-default"}`}
               />
             </div>
-            <div className="col-start-2 row-start-1 flex items-center gap-1.5 self-start">
+            <div className="col-start-2 row-start-1 flex items-center gap-3 self-start">
               {pageController.saving ? <span className="shrink-0 px-2 py-0.5 text-xs" style={{ backgroundColor: colorWithAlpha(color, 0.1), color }}>{pageController.saving}</span> : null}
               <PageProtectionIcons page={page} finalized={finalized} />
               <PageActionsMenu
@@ -556,7 +556,7 @@ export function EditorPane({
               <button
                 type="button"
                 onClick={() => void openActivity()}
-                className="ml-1.5 grid size-8 shrink-0 place-items-center border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-950"
+                className="grid size-8 shrink-0 place-items-center border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-950"
                 title="Page activity"
                 aria-label="Page activity"
               >

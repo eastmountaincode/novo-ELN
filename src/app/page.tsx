@@ -100,7 +100,8 @@ export default function Home() {
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [selectedNotebookId, setSelectedNotebookId] = useState("");
   const [selectedPageId, setSelectedPageId] = useState("");
-  const [pageJump, setPageJump] = useState<{ pageId: string } | null>(null);
+  // Choosing the same page again should reposition its card, too.
+  const [pageNavigationRevision, setPageNavigationRevision] = useState(0);
   const [query, setQuery] = useState("");
   const [searchFilters, setSearchFilters] = useState<SearchAdvancedFilters>(emptySearchAdvancedFilters);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -141,13 +142,13 @@ export default function Home() {
   const workspaceEpochRef = useRef(0);
   const pendingNotebookColorSaves = useRef(new Map<string, NotebookColorSave>());
 
-  const applyPageSelection = useCallback((selection: PageSelection, urlMode: "none" | "push" | "replace" = "none", position?: "top") => {
+  const applyPageSelection = useCallback((selection: PageSelection, urlMode: "none" | "push" | "replace" = "none") => {
     setPageMenuId(null);
     setActiveView("project");
     setSelectedProjectId(selection.project.id);
     setSelectedNotebookId(selection.notebook.id);
     setSelectedPageId(selection.page.id);
-    setPageJump(position === "top" ? { pageId: selection.page.id } : null);
+    setPageNavigationRevision(revision => revision + 1);
     setExpandedProjectIds((current) => new Set(current).add(selection.project.id));
     if (urlMode !== "none") writePageUrl(selection.page.id, urlMode);
   }, []);
@@ -158,7 +159,7 @@ export default function Home() {
     setSelectedProjectId(selection.project.id);
     setSelectedNotebookId(selection.notebook.id);
     setSelectedPageId(selection.notebook.pages[0]?.id ?? "");
-    setPageJump(null);
+    setPageNavigationRevision(revision => revision + 1);
     setExpandedProjectIds((current) => new Set(current).add(selection.project.id));
     if (urlMode !== "none") writeNotebookUrl(selection.notebook.id, urlMode);
   }, []);
@@ -204,7 +205,7 @@ export default function Home() {
 
     const linkedSelection = findPageSelection(data, readPageIdFromUrl());
     if (linkedSelection) {
-      applyPageSelection(linkedSelection, "replace", "top");
+      applyPageSelection(linkedSelection, "replace");
       return;
     }
 
@@ -314,7 +315,7 @@ export default function Home() {
       }
       const selection = findPageSelection(currentWorkspace, readPageIdFromUrl());
       if (selection) {
-        applyPageSelection(selection, "none", "top");
+        applyPageSelection(selection);
         return;
       }
       const notebookSelection = findNotebookSelection(currentWorkspace, readNotebookIdFromUrl());
@@ -652,13 +653,7 @@ export default function Home() {
   }
 
   function selectNotebook(project: Project, notebook: Notebook) {
-    setPageMenuId(null);
-    setActiveView("project");
-    setSelectedProjectId(project.id);
-    setSelectedNotebookId(notebook.id);
-    setSelectedPageId(notebook.pages[0]?.id ?? "");
-    setExpandedProjectIds((current) => new Set(current).add(project.id));
-    writeNotebookUrl(notebook.id, "push");
+    applyNotebookSelection({ project, notebook }, "push");
   }
 
   function toggleProject(project: Project) {
@@ -670,13 +665,13 @@ export default function Home() {
     });
   }
 
-  function selectPage(project: Project, notebook: Notebook, page: PageEntry, position?: "top") {
-    applyPageSelection({ project, notebook, page }, "push", position);
+  function selectPage(project: Project, notebook: Notebook, page: PageEntry) {
+    applyPageSelection({ project, notebook, page }, "push");
   }
 
   function selectSearchResult(result: HydratedSearchResult) {
     if (result.project && result.notebook && result.page) {
-      selectPage(result.project, result.notebook, result.page, "top");
+      selectPage(result.project, result.notebook, result.page);
       closeSearch();
       return;
     }
@@ -684,7 +679,7 @@ export default function Home() {
     setSelectedProjectId(result.projectId);
     setSelectedNotebookId(result.notebookId);
     setSelectedPageId(result.pageId);
-    setPageJump({ pageId: result.pageId });
+    setPageNavigationRevision(revision => revision + 1);
     writePageUrl(result.pageId, "push");
     closeSearch();
   }
@@ -1265,7 +1260,7 @@ export default function Home() {
               selectedProject={selectedProject}
               selectedNotebook={selectedNotebook}
               selectedPage={selectedPage}
-              pageJump={pageJump}
+              pageNavigationRevision={pageNavigationRevision}
               pageMenuId={pageMenuId}
               setPageMenuId={setPageMenuId}
               selectPage={selectPage}

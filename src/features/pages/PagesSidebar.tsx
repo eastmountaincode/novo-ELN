@@ -31,7 +31,7 @@ const PAGE_SORT_OPTIONS: Array<{ key: PageSortKey; label: string }> = [
 
 const PAGE_SORT_STORAGE_KEY = "novo.pageSortKey";
 
-export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, pageJump, pageMenuId, setPageMenuId, selectPage, createNewPage, pageCodeRevision, creatingPage, canEdit, deletePage, movePage, duplicatePage, duplicatingPageId, searchTagSuggestions, collapsed, toggleCollapsed }: { selectedProject?: Project; selectedNotebook?: Notebook; selectedPage?: PageEntry; pageJump: { pageId: string } | null; pageMenuId: string | null; setPageMenuId: (id: string | null) => void; selectPage: (project: Project, notebook: Notebook, page: PageEntry, position?: "top") => void; createNewPage: () => void; pageCodeRevision: number; creatingPage: boolean; canEdit: boolean; deletePage: (page: PageEntry) => void; movePage: (page: PageEntry) => void; duplicatePage: (page: PageEntry) => void; duplicatingPageId: string; searchTagSuggestions: string[]; collapsed: boolean; toggleCollapsed: () => void }) {
+export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, pageNavigationRevision, pageMenuId, setPageMenuId, selectPage, createNewPage, pageCodeRevision, creatingPage, canEdit, deletePage, movePage, duplicatePage, duplicatingPageId, searchTagSuggestions, collapsed, toggleCollapsed }: { selectedProject?: Project; selectedNotebook?: Notebook; selectedPage?: PageEntry; pageNavigationRevision: number; pageMenuId: string | null; setPageMenuId: (id: string | null) => void; selectPage: (project: Project, notebook: Notebook, page: PageEntry) => void; createNewPage: () => void; pageCodeRevision: number; creatingPage: boolean; canEdit: boolean; deletePage: (page: PageEntry) => void; movePage: (page: PageEntry) => void; duplicatePage: (page: PageEntry) => void; duplicatingPageId: string; searchTagSuggestions: string[]; collapsed: boolean; toggleCollapsed: () => void }) {
   const pages = useMemo(() => selectedNotebook?.pages ?? [], [selectedNotebook]);
   const [preferredSortKey, setPreferredSortKey] = useState<PageSortKey>(readStoredPageSortKey);
   const [sortOptionsOpen, setSortOptionsOpen] = useState(false);
@@ -273,17 +273,10 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
     if (!list) return;
     const selectedCard = list.querySelector<HTMLElement>(`[data-page-card-id="${CSS.escape(selectedPage.id)}"]`);
     if (!selectedCard) return;
-    if (pageJump?.pageId === selectedPage.id) {
-      const paddingTop = parseFloat(getComputedStyle(list).paddingTop);
-      const cardOffset = selectedCard.getBoundingClientRect().top - list.getBoundingClientRect().top;
-      list.scrollTo({ top: list.scrollTop + cardOffset - list.clientTop - paddingTop, behavior: "instant" });
-      return;
-    }
-    const frame = window.requestAnimationFrame(() => {
-      selectedCard.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [pageJump, collapsed, selectedNotebook?.id, selectedPage?.id]);
+    const paddingTop = parseFloat(getComputedStyle(list).paddingTop);
+    const cardOffset = selectedCard.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    list.scrollTo({ top: list.scrollTop + cardOffset - list.clientTop - paddingTop, behavior: "instant" });
+  }, [pageNavigationRevision, collapsed, selectedNotebook?.id, selectedPage?.id]);
 
   function toggleTagFilter(tag: string) {
     setSelectedTags((current) => current.some((selected) => selected.toLowerCase() === tag.toLowerCase()) ? current.filter((selected) => selected.toLowerCase() !== tag.toLowerCase()) : [...current, tag]);
@@ -301,7 +294,7 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
 
   function selectNotebookSearchResult(result: HydratedSearchResult) {
     if (!result.project || !result.notebook || !result.page) return;
-    selectPage(result.project, result.notebook, result.page, "top");
+    selectPage(result.project, result.notebook, result.page);
     closeNotebookSearch();
   }
 

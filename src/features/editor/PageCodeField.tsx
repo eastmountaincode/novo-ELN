@@ -1,5 +1,6 @@
 import { Check, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { PageCodeLabel } from "@/features/pages/PageCodeRow";
 import { formatPageCode, invalidPageCodeMessage, numberedPartOfPageCode, parseNumberedPageCode, type PageCodeFormat } from "@/lib/pageCodeFormat";
 
 type Props = {
@@ -66,7 +67,7 @@ export function PageCodeField({ code, number, format, suggestedCode, onSave }: P
     <button ref={trigger} type="button" aria-label={actionLabel}
       className="min-h-6 min-w-0 max-w-full text-left wrap-anywhere decoration-slate-400 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
       onClick={() => setDraft({ original: code, value: numberedPartOfPageCode(code || suggestedCode || "", format) ?? "" })}>
-      {code || actionLabel}
+      {code ? <PageCodeLabel code={code} /> : actionLabel}
     </button>
   );
 

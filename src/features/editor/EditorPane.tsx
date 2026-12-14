@@ -29,7 +29,7 @@ import { PageAttachmentsPanel } from "@/features/editor/attachments/PageAttachme
 import { usePageAttachments } from "@/features/editor/attachments/usePageAttachments";
 import { usePageEditorController } from "@/features/editor/page/usePageEditorController";
 import { PAGE_STATUS_OPTIONS, StatusDot } from "@/features/pages/PageStatus";
-import { PageCodeWarning } from "@/features/pages/PageCodeWarning";
+import { PageCodeLabel, PageCodeRow, PageProtectionIcons } from "@/features/pages/PageCodeRow";
 import { legacyTitleParts, titleWithLegacyPrefix } from "@/lib/pageCodeConflicts";
 import type { PageUpdater } from "@/features/pages/workspacePageState";
 import { attachmentIdsFromBody } from "@/lib/editor";
@@ -133,10 +133,6 @@ export function EditorPane({
   const displayCode = page.pageCode || legacy?.code;
   const codeSeries = selectedNotebook?.codeSeries?.find(series => series.id === page.codeSeriesId);
   const activeCodeSeries = selectedNotebook?.codeSeries?.find(series => series.isDefault);
-  const protectionIcons = <>
-    {locked && <Lock size={16} strokeWidth={2.2} className="shrink-0 text-slate-500" aria-label="Locked page" />}
-    {finalized && <FileSignature size={16} strokeWidth={2.1} className="shrink-0 text-slate-500" aria-label="Finalized page" />}
-  </>;
   const sourcePage = useMemo(() => {
     if (!page.followUpToId) return undefined;
     for (const book of selectedProject?.notebooks ?? []) {
@@ -162,6 +158,7 @@ export function EditorPane({
   const effectiveCanEdit = pageController.canEdit;
   const canSetPageCode = effectiveCanEdit && !locked && !finalized;
   const canAssignPageCode = !displayCode && canSetPageCode && activeCodeSeries;
+  const showCodeRow = Boolean(displayCode || canAssignPageCode);
   let suggestedCode: string | undefined;
   if (canAssignPageCode) {
     const { prefix, suffix, lastNumber } = canAssignPageCode;
@@ -507,65 +504,65 @@ export function EditorPane({
     <>
       <section className="grid h-full min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden bg-white">
         <header className="grid gap-y-4 border-b border-slate-200 px-6 py-4 font-normal">
-          <div className="flex min-w-0 items-start gap-3">
-            <div className="grid min-w-0 flex-1 gap-y-0.5">
-              <div className="flex min-w-0 items-start gap-1.5 text-base font-semibold leading-snug">
-                {!displayCode && (locked || finalized) && <span className="mt-1.5 flex items-center gap-1.5">{protectionIcons}</span>}
-                <textarea
-                  aria-label="Page title"
-                  placeholder={displayCode ? "Untitled" : undefined}
-                  ref={titleFieldRef}
-                  rows={1}
-                  value={legacy?.subject ?? page.title}
-                  readOnly={!effectiveCanEdit}
-                  onChange={(event) => {
-                    if (!effectiveCanEdit) return;
-                    const title = event.target.value.replace(/\s*\n+\s*/g, " ");
-                    pageController.patchSelectedPage({ title: titleWithLegacyPrefix(legacy, title) });
-                    resizeTitleField(event.currentTarget);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter") return;
-                    event.preventDefault();
-                    event.currentTarget.blur();
-                  }}
-                  onBlur={(event) => effectiveCanEdit && void pageController.savePage({ title: titleWithLegacyPrefix(legacy, event.target.value) })}
-                  className={`min-w-0 flex-1 resize-none overflow-hidden break-words bg-transparent pt-1 text-slate-950 outline-none [overflow-wrap:anywhere] ${effectiveCanEdit ? "" : "cursor-default"}`}
-                />
-              </div>
-              {(displayCode || canAssignPageCode) && <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-slate-600">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3">
+            {showCodeRow && <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-base text-slate-600">
+              <PageCodeRow page={page} notebook={selectedNotebook}>
                 {page.pageCode && canSetPageCode && codeSeries && page.codeNumber !== undefined
                   ? <PageCodeField code={page.pageCode} format={codeSeries} number={page.codeNumber} onSave={savePageCode} />
-                  : canAssignPageCode
-                    ? <PageCodeField code="" format={canAssignPageCode} number={0} suggestedCode={suggestedCode} onSave={savePageCode} />
-                    : <span className="min-w-0 wrap-anywhere">{displayCode}</span>}
-                <PageCodeWarning notebook={selectedNotebook} pageId={page.id} />
-                {protectionIcons}
-                {sourcePage && <span className="text-xs text-slate-500">Follow-up to <a className="underline underline-offset-2 hover:text-slate-800" href={`/?page=${encodeURIComponent(sourcePage.id)}`}>{sourcePage.pageCode || sourcePage.title || "Untitled"}</a></span>}
-              </div>}
+                  : displayCode
+                    ? <PageCodeLabel code={displayCode} />
+                    : canAssignPageCode && <PageCodeField code="" format={canAssignPageCode} number={0} suggestedCode={suggestedCode} onSave={savePageCode} />}
+              </PageCodeRow>
+              {sourcePage && <span className="text-xs text-slate-500">Follow-up to <a className="underline underline-offset-2 hover:text-slate-800" href={`/?page=${encodeURIComponent(sourcePage.id)}`}>{sourcePage.pageCode || sourcePage.title || "Untitled"}</a></span>}
+            </div>}
+            <div className={`flex min-w-0 items-start text-base font-semibold leading-snug ${showCodeRow ? "col-span-2" : ""}`}>
+              <textarea
+                aria-label="Page title"
+                placeholder={displayCode ? "Untitled" : undefined}
+                ref={titleFieldRef}
+                rows={1}
+                value={legacy?.subject ?? page.title}
+                readOnly={!effectiveCanEdit}
+                onChange={(event) => {
+                  if (!effectiveCanEdit) return;
+                  const title = event.target.value.replace(/\s*\n+\s*/g, " ");
+                  pageController.patchSelectedPage({ title: titleWithLegacyPrefix(legacy, title) });
+                  resizeTitleField(event.currentTarget);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter") return;
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                }}
+                onBlur={(event) => effectiveCanEdit && void pageController.savePage({ title: titleWithLegacyPrefix(legacy, event.target.value) })}
+                className={`min-w-0 flex-1 resize-none overflow-hidden break-words bg-transparent text-slate-950 outline-none [overflow-wrap:anywhere] ${effectiveCanEdit ? "" : "cursor-default"}`}
+              />
             </div>
-            {pageController.saving ? <span className="shrink-0 px-2 py-0.5 text-xs" style={{ backgroundColor: colorWithAlpha(color, 0.1), color }}>{pageController.saving}</span> : null}
-            <PageActionsMenu
-              menuRef={pageActionsRef}
-              open={pageActionsOpen}
-              setOpen={setPageActionsOpen}
-              locked={locked}
-              finalized={finalized}
-              canManage={canManageLock}
-              blocked={pageController.lockBlocked}
-              finalizationLoading={signaturesLoading}
-              setLocked={pageController.setPageLocked}
-              onFinalize={() => setSigningOpen(true)}
-            />
-            <button
-              type="button"
-              onClick={() => void openActivity()}
-              className="grid size-8 shrink-0 place-items-center border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-950"
-              title="Page activity"
-              aria-label="Page activity"
-            >
-              <History size={16} />
-            </button>
+            <div className="col-start-2 row-start-1 flex items-center gap-1.5 self-start">
+              {pageController.saving ? <span className="shrink-0 px-2 py-0.5 text-xs" style={{ backgroundColor: colorWithAlpha(color, 0.1), color }}>{pageController.saving}</span> : null}
+              <PageProtectionIcons page={page} finalized={finalized} />
+              <PageActionsMenu
+                menuRef={pageActionsRef}
+                open={pageActionsOpen}
+                setOpen={setPageActionsOpen}
+                locked={locked}
+                finalized={finalized}
+                canManage={canManageLock}
+                blocked={pageController.lockBlocked}
+                finalizationLoading={signaturesLoading}
+                setLocked={pageController.setPageLocked}
+                onFinalize={() => setSigningOpen(true)}
+              />
+              <button
+                type="button"
+                onClick={() => void openActivity()}
+                className="ml-1.5 grid size-8 shrink-0 place-items-center border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-950"
+                title="Page activity"
+                aria-label="Page activity"
+              >
+                <History size={16} />
+              </button>
+            </div>
           </div>
           <div className="grid min-w-0 gap-y-2 text-sm">
             <PageTagsBar tags={page.tags} canEdit={effectiveCanEdit} setPageTags={pageController.setPageTags} tagSuggestions={tagSuggestions} />

@@ -57,13 +57,14 @@ function ConflictHint({ conflict }: { conflict: PageCodeConflict }) {
     ? "Another page in this notebook uses this page code."
     : "Another page in this notebook has a conflicting page code.";
 
-  return <span className="relative inline-flex size-5 shrink-0 items-center justify-center"
+  // Keep the warning reachable above the page card's full-size button overlay.
+  return <span className="relative z-1 inline-flex h-5 w-[1.25em] shrink-0 items-center justify-center"
     onPointerEnter={event => { if (event.pointerType !== "touch") setHovered(true); }}
     onPointerLeave={() => setHovered(false)}>
     <span ref={anchor} role="img" tabIndex={0} aria-label={`Duplicate page code ${conflict.code}`} aria-describedby={id}
       onFocus={event => setFocused(event.currentTarget.matches(":focus-visible"))} onBlur={() => setFocused(false)}
       className="inline-flex size-full cursor-help items-center justify-center rounded-sm text-amber-700 focus-visible:outline-2 focus-visible:outline-current">
-      <TriangleAlert size={15} aria-hidden="true" className="-translate-y-[0.5px]" />
+      <TriangleAlert size="1.25em" aria-hidden="true" className="-translate-y-[0.75px]" />
     </span>
     <span ref={tooltip} id={id} role="tooltip" popover="manual" hidden={!open}
       className="fixed inset-auto z-50 m-0 w-max max-w-[min(20rem,calc(100vw_-_1rem))] overflow-visible border-0 bg-transparent px-0 py-1 text-left text-xs font-normal">

@@ -3,6 +3,7 @@
 import { Check, ChevronLeft, ChevronRight, Filter, Flag, Loader2, Plus, Search, SlidersHorizontal, Tag, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PageCard } from "@/features/pages/PageCard";
+import { pageScrollDelta, type PageSelectionSource } from "@/features/pages/pageNavigation";
 import { sortNotebookPages, type PageSortKey } from "@/features/pages/pageSorting";
 import { getPageStatusLabel, PAGE_STATUS_OPTIONS, StatusDot } from "@/features/pages/PageStatus";
 import { SearchOverlay } from "@/features/search/SearchOverlay";
@@ -51,6 +52,7 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
   const sortOptionsRef = useRef<HTMLDivElement>(null);
   const filterOptionsRef = useRef<HTMLDivElement>(null);
   const pageListRef = useRef<HTMLDivElement>(null);
+  const localSelection = useRef<{ pageId: string; source: PageSelectionSource } | null>(null);
   const pageCodesEnabled = selectedNotebook?.codeSeries?.some((series) => series.isDefault);
   const sortOptions = PAGE_SORT_OPTIONS.filter((option) => option.key !== "pageCode" || pageCodesEnabled);
   const { key: sortKey, label: sortLabel } = sortOptions.find((option) => option.key === preferredSortKey) ?? DEFAULT_PAGE_SORT;
@@ -260,7 +262,9 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
       if (nextIndex === currentIndex) return;
 
       event.preventDefault();
-      selectPage(project, notebook, sortedPages[nextIndex]);
+      const next = sortedPages[nextIndex];
+      localSelection.current = { pageId: next.id, source: "keyboard" };
+      selectPage(project, notebook, next);
     }
 
     document.addEventListener("keydown", onKeyDown);
@@ -268,14 +272,26 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
   }, [collapsed, filterOptionsOpen, notebookSearchOpen, pageMenuId, selectPage, selectedNotebook, selectedPage?.id, selectedProject, sortOptionsOpen, sortedPages]);
 
   useLayoutEffect(() => {
+    // Consume this selection once. A later search can jump to the very same page.
+    const local = localSelection.current;
+    localSelection.current = null;
     if (collapsed || !selectedPage?.id) return;
+    const source = local?.pageId === selectedPage.id ? local.source : "jump";
     const list = pageListRef.current;
     if (!list) return;
     const selectedCard = list.querySelector<HTMLElement>(`[data-page-card-id="${CSS.escape(selectedPage.id)}"]`);
     if (!selectedCard) return;
-    const paddingTop = parseFloat(getComputedStyle(list).paddingTop);
-    const cardOffset = selectedCard.getBoundingClientRect().top - list.getBoundingClientRect().top;
-    list.scrollTo({ top: list.scrollTop + cardOffset - list.clientTop - paddingTop, behavior: "instant" });
+    const listTop = list.getBoundingClientRect().top + list.clientTop;
+    const card = selectedCard.getBoundingClientRect();
+    const previous = selectedCard.previousElementSibling;
+    const delta = pageScrollDelta(source, {
+      top: card.top - listTop,
+      height: card.height,
+      previousTop: previous ? previous.getBoundingClientRect().top - listTop : undefined,
+      listHeight: list.clientHeight,
+      padding: parseFloat(getComputedStyle(list).paddingTop),
+    });
+    if (delta) list.scrollBy({ top: delta, behavior: "instant" });
   }, [pageNavigationRevision, collapsed, selectedNotebook?.id, selectedPage?.id]);
 
   function toggleTagFilter(tag: string) {
@@ -542,7 +558,11 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
               accentColor={color}
               menuOpen={pageMenuId === page.id}
               setMenuOpen={(open) => setPageMenuId(open ? page.id : null)}
-              onClick={() => selectedProject && selectedNotebook && selectPage(selectedProject, selectedNotebook, page)}
+              onClick={() => {
+                if (!selectedProject || !selectedNotebook) return;
+                localSelection.current = { pageId: page.id, source: "card" };
+                selectPage(selectedProject, selectedNotebook, page);
+              }}
               onDuplicate={canEdit ? () => duplicatePage(page) : undefined}
               duplicating={duplicatingPageId === page.id}
               onMove={canEdit ? () => movePage(page) : undefined}

@@ -500,6 +500,12 @@ export function EditorPane({
     });
   }
 
+  const saveStatus = pageController.saving ? (
+    <span className="ms-auto shrink-0 px-2 py-0.5 text-xs" style={{ backgroundColor: colorWithAlpha(color, 0.1), color }}>
+      {pageController.saving}
+    </span>
+  ) : null;
+
   return (
     <>
       <section className="grid h-full min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden bg-white">
@@ -514,8 +520,9 @@ export function EditorPane({
                     : canAssignPageCode && <PageCodeField code="" format={canAssignPageCode} number={0} suggestedCode={suggestedCode} onSave={savePageCode} />}
               </PageCodeRow>
               {sourcePage && <span className="text-xs text-slate-500">Follow-up to <a className="underline underline-offset-2 hover:text-slate-800" href={`/?page=${encodeURIComponent(sourcePage.id)}`}>{sourcePage.pageCode || sourcePage.title || "Untitled"}</a></span>}
+              {saveStatus}
             </div>}
-            <div className={`flex min-w-0 items-start text-base font-semibold leading-snug ${showCodeRow ? "col-span-2" : ""}`}>
+            <div className="col-start-1 flex min-w-0 items-start text-base font-semibold leading-snug">
               <textarea
                 aria-label="Page title"
                 placeholder={displayCode ? "Untitled" : undefined}
@@ -539,7 +546,7 @@ export function EditorPane({
               />
             </div>
             <div className="col-start-2 row-start-1 flex items-center gap-3 self-start">
-              {pageController.saving ? <span className="shrink-0 px-2 py-0.5 text-xs" style={{ backgroundColor: colorWithAlpha(color, 0.1), color }}>{pageController.saving}</span> : null}
+              {!showCodeRow && saveStatus}
               <PageProtectionIcons page={page} finalized={finalized} />
               <PageActionsMenu
                 menuRef={pageActionsRef}

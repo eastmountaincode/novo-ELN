@@ -29,19 +29,15 @@ export function hasSearchResultCriteria(filters: SearchAdvancedFilters) {
   return Boolean(filters.include.length || filters.exclude.length || filters.tags.length);
 }
 
-export function hasApproximateSearchBasis(query: string, filters: SearchAdvancedFilters) {
-  return Boolean(query.trim() || filters.include.length);
-}
-
 export function searchFilterCount(filters: SearchAdvancedFilters) {
   return filters.include.length + filters.exclude.length + filters.tags.length + (searchFieldListsEqual(filters.fields ?? DEFAULT_SEARCH_FIELDS, DEFAULT_SEARCH_FIELDS) ? 0 : 1);
 }
 
-export function searchApiUrl(input: { query: string; limit: number; mode: "fast" | "approx"; notebookId?: string; filters: SearchAdvancedFilters }) {
+export function searchApiUrl(input: { query: string; limit: number; offset: number; notebookId?: string; filters: SearchAdvancedFilters }) {
   const params = new URLSearchParams();
   params.set("q", input.query);
   params.set("limit", String(input.limit));
-  params.set("mode", input.mode);
+  params.set("offset", String(input.offset));
   if (input.notebookId) params.set("notebookId", input.notebookId);
   for (const term of input.filters.include) params.append("include", term);
   for (const term of input.filters.exclude) params.append("exclude", term);

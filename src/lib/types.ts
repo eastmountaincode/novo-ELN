@@ -335,6 +335,8 @@ export type SearchMatchType = "title" | "content" | "attachment" | "fuzzy";
 export type SearchField = "title" | "body" | "tags" | "attachments";
 export type SearchMatchRange = [start: number, end: number];
 
+export type SearchResultPage = { results: SearchResult[]; total: number };
+
 export type SearchResult = {
   pageCode?: string;
   pageId: string;
@@ -346,6 +348,7 @@ export type SearchResult = {
   snippet: string;
   snippetField?: SearchField;
   highlights?: { code?: SearchMatchRange[]; title: SearchMatchRange[]; snippet: SearchMatchRange[] };
+  createdAt: string;
   updatedAt: string;
   matchType: SearchMatchType;
   score: number;

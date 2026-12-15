@@ -69,4 +69,36 @@ describe("Postgres search candidates", () => {
     expect(fileHit.snippetField).toBe("attachments");
     expect(fileHit.highlights?.title).toEqual([]);
   });
+
+  it("uses the full accessible count and a stable order for each single-term batch", async () => {
+    const { searchWorkspacePage } = await import("../src/lib/search");
+    databaseMocks.querySql.mockReturnValueOnce([{
+      page_id: "p-37", notebook_id: "misc", notebook_name: "Miscellaneous",
+      title: "Core", body: "", attachments: "", tags: "", result_count: "47",
+      created_at: "2026-05-22 13:20:02", updated_at: "2026-10-08 15:21:06",
+    }]);
+    const page = searchWorkspacePage("admin-user", "core", { notebookId: "misc", limit: 20, offset: 20 });
+    const statement = databaseMocks.querySql.mock.calls[0][0];
+    expect(statement).toContain("COUNT(*) OVER () AS result_count");
+    expect(statement).toMatch(/datetime\(f.updated_at\) DESC,\s+datetime\(p.created_at\) DESC,\s+f.page_id ASC\s+LIMIT 20 OFFSET 20/);
+    expect(page.total).toBe(47);
+    expect(page.results[0].createdAt).toBe("2026-05-22 13:20:02");
+  });
+
+  it("counts only filtered hits and slices after scoring multi-term results", async () => {
+    const { searchWorkspacePage } = await import("../src/lib/search");
+    const row = {
+      notebook_id: "misc", notebook_name: "Miscellaneous", title: "Core review",
+      body: "", attachments: "", tags: "", updated_at: "2026-11-03", created_at: "2026-04-01",
+    };
+    databaseMocks.querySql.mockReturnValueOnce([
+      { ...row, page_id: "old" },
+      { ...row, page_id: "excluded", body: "draft" },
+      { ...row, page_id: "new", created_at: "2026-05-01" },
+      { ...row, page_id: "body", title: "Other", body: "Core review", updated_at: "2026-12-01" },
+    ]);
+    const page = searchWorkspacePage("admin-user", "core review", { limit: 1, offset: 1, excludeTerms: ["draft"] });
+    expect(page.total).toBe(3);
+    expect(page.results.map(r => r.pageId)).toEqual(["old"]);
+  });
 });

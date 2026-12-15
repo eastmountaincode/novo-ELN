@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/auth";
-import { searchWorkspace } from "@/lib/search";
+import { searchWorkspacePage } from "@/lib/search";
 import { ensureDatabase } from "@/lib/store";
 
 export async function GET(request: Request) {
@@ -11,6 +11,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const query = searchParams.get("q") ?? "";
   const limit = Number(searchParams.get("limit") ?? 30);
+  const offset = Number(searchParams.get("offset") ?? 0);
   const modeParam = searchParams.get("mode");
   const mode = modeParam === "fast" || modeParam === "approx" ? modeParam : "full";
   const notebookId = searchParams.get("notebookId")?.trim() || undefined;
@@ -18,9 +19,9 @@ export async function GET(request: Request) {
   const excludeTerms = readSearchTerms(searchParams, "exclude");
   const tags = uniqueSearchValues([...searchParams.getAll("tag"), ...splitSearchParam(searchParams.get("tags"))]);
   const fields = uniqueSearchValues([...searchParams.getAll("field"), ...splitSearchParam(searchParams.get("fields"))]);
-  return NextResponse.json({
-    results: searchWorkspace(user.id, query, Number.isFinite(limit) ? limit : 30, mode, { notebookId, includeTerms, excludeTerms, tags, fields }),
-  });
+  return NextResponse.json(searchWorkspacePage(user.id, query, {
+    limit, offset, mode, notebookId, includeTerms, excludeTerms, tags, fields,
+  }));
 }
 
 function splitSearchParam(value: string | null) {

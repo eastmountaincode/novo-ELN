@@ -2,7 +2,7 @@ import { bodyToEditorText } from "./editor";
 import { createSearchPresentation, splitSearchPageCode } from "./searchPresentation";
 import { pageCodeEntries, pageSubjectSql } from "./pageCodes";
 import { execSql, isPostgresDatabase, queryOne, querySql, sql } from "./sqlite";
-import type { SearchField, SearchMatchType, SearchResult } from "./types";
+import type { SearchField, SearchMatchType, SearchResult, SearchResultPage } from "./types";
 
 type SearchablePage = {
   pageId: string;
@@ -147,32 +147,49 @@ function insertSearchRows(rows: SearchablePage[]) {
 }
 
 export function searchWorkspace(userId: string, rawQuery: string, limit = 30, mode: SearchMode = "full", scope: SearchScope = {}): SearchResult[] {
-  const results = searchIndexedPages(userId, rawQuery, limit, mode, scope);
-  if (!results.length) return results;
-  const codes = new Map(querySql(`SELECT page_id, code FROM ${pageCodeEntries} pc WHERE page_id IN (${inList(results.map(r => r.pageId))})`)
+  return searchWorkspacePage(userId, rawQuery, { limit, mode, ...scope }).results;
+}
+
+type SearchOptions = SearchScope & { limit?: number; offset?: number; mode?: SearchMode };
+type SearchWindow = { limit: number; offset: number };
+
+function pageOf(matches: SearchResult[], { offset, limit }: SearchWindow): SearchResultPage {
+  return { results: matches.slice(offset, offset + limit), total: matches.length };
+}
+
+export function searchWorkspacePage(userId: string, rawQuery: string, options: SearchOptions = {}): SearchResultPage {
+  const { limit = 30, offset = 0, mode = "full" } = options;
+  const window = {
+    limit: Number.isSafeInteger(limit) ? Math.max(1, Math.min(limit, 100)) : 30,
+    offset: Number.isSafeInteger(offset) ? Math.max(0, offset) : 0,
+  };
+  const scope = normalizeSearchScope(options);
+  const includeQuery = (scope.includeTerms ?? []).filter((term) => !term.includes("*")).join(" ");
+  const query = [rawQuery.trim(), includeQuery].filter(Boolean).join(" ");
+  const page = searchIndexedPages(userId, query, window, mode, scope);
+  if (!page.results.length) return page;
+
+  const codes = new Map(querySql(`SELECT page_id, code FROM ${pageCodeEntries} pc WHERE page_id IN (${inList(page.results.map(r => r.pageId))})`)
     .map(row => [row.page_id, row.code]));
-  return results.map(result => {
+  const results = page.results.map(result => {
     const code = codes.get(result.pageId);
     if (!code || (result.title !== code && !result.title.startsWith(code + " "))) return result;
     return splitSearchPageCode(result, code, result.title.slice(code.length + 1));
   });
+  return { results, total: page.total };
 }
 
-function searchIndexedPages(userId: string, rawQuery: string, limit: number, mode: SearchMode, scope: SearchScope): SearchResult[] {
-  const query = rawQuery.trim();
-  const advancedScope = normalizeSearchScope(scope);
-  const includeQuery = (advancedScope.includeTerms ?? []).filter((term) => !term.includes("*")).join(" ");
-  const searchQuery = [query, includeQuery].filter(Boolean).join(" ").trim();
-  if (isPostgresDatabase()) return searchPostgres(userId, searchQuery, limit, advancedScope);
-  if (!searchQuery) {
-    if (!hasAdvancedSearchFilters(advancedScope)) return [];
-    return searchFilteredPages(userId, limit, advancedScope);
+function searchIndexedPages(userId: string, query: string, window: SearchWindow, mode: SearchMode, scope: SearchScope): SearchResultPage {
+  if (!query) {
+    if (!hasAdvancedSearchFilters(scope)) return { results: [], total: 0 };
+    return searchFilteredPages(userId, window, scope);
   }
+  if (isPostgresDatabase()) return searchPostgres(userId, query, window, scope);
 
-  if (mode === "fast") return searchFast(userId, searchQuery, limit, advancedScope);
-  if (mode === "approx") return searchApproximate(userId, searchQuery, limit, advancedScope);
-
-  return mergeSearchResults(searchFast(userId, searchQuery, limit, advancedScope), searchApproximate(userId, searchQuery, limit, advancedScope)).slice(0, limit);
+  // SQLite exact and fuzzy hits overlap. Count and page only after merging by page ID.
+  const primary = mode === "approx" ? [] : searchFast(userId, query, scope);
+  const fuzzy = mode === "fast" ? [] : searchApproximate(userId, query, scope);
+  return pageOf(mergeSearchResults(primary, fuzzy), window);
 }
 
 function exactPageCodeRank(query: string, scope: SearchScope) {
@@ -180,14 +197,9 @@ function exactPageCodeRank(query: string, scope: SearchScope) {
   return `CASE WHEN f.page_id IN (SELECT pc.page_id FROM ${pageCodeEntries} pc WHERE lower(pc.code) = ${sql(query.toLowerCase())}) THEN 1 ELSE 0 END`;
 }
 
-function searchPostgres(userId: string, query: string, limit: number, scope: SearchScope): SearchResult[] {
-  if (!query) {
-    if (!hasAdvancedSearchFilters(scope)) return [];
-    return searchFilteredPages(userId, limit, scope);
-  }
-
+function searchPostgres(userId: string, query: string, window: SearchWindow, scope: SearchScope): SearchResultPage {
   const tokens = tokenize(query);
-  if (!tokens.length) return [];
+  if (!tokens.length) return { results: [], total: 0 };
   const present = createSearchPresentation(query, tokens, scope);
   const accessCondition = searchAccessCondition(userId, "n", "nm");
   const notebookCondition = scope.notebookId ? `AND f.notebook_id = ${sql(scope.notebookId)}` : "";
@@ -205,92 +217,97 @@ function searchPostgres(userId: string, query: string, limit: number, scope: Sea
   const exactPhraseExpression = normalizedQuery
     ? `(CASE WHEN ${normalizedTextExpression} LIKE ${sql(postgresTokenLikePattern(normalizedQuery))} ESCAPE '\\' THEN 1 ELSE 0 END)`
     : "0";
-  const rows = querySql(`
-    SELECT
-      f.page_id,
-      f.notebook_id,
-      f.title,
-      n.name AS notebook_name,
-      f.body,
-      f.tags,
-      f.attachments,
-      f.updated_at,
-      ${tokenMatchCountExpression} AS matched_token_count,
-      ${titleMatchCountExpression} AS title_matched_token_count,
-      ${exactPhraseExpression} AS exact_phrase_match,
-      ${exactPageCodeRank(query, scope)} AS exact_page_code
+  // For a single literal token every hit has full coverage and the same phrase
+  // boost. SQL already has the final order, so only fetch the requested bodies.
+  // Multi-term scoring and include/exclude patterns must run before pagination.
+  const pageInSql = tokens.length === 1 && tokens[0] === query.toLowerCase()
+    && !scope.includeTerms?.length && !scope.excludeTerms?.length;
+  const from = `
     FROM search_pages_fts f
+    JOIN pages p ON p.id = f.page_id AND p.notebook_id = f.notebook_id
     JOIN notebooks n ON n.id = f.notebook_id
     LEFT JOIN notebook_members nm ON nm.notebook_id = n.id AND nm.user_id = ${sql(userId)}
     WHERE ${accessCondition}
       ${notebookCondition}
       ${advancedCondition}
-      AND (${tokenMatchCountExpression}) >= ${minimumMatchCount}
+      AND (${tokenMatchCountExpression}) >= ${minimumMatchCount}`;
+  const rows = querySql(`
+    SELECT
+      f.page_id, f.notebook_id, f.title, n.name AS notebook_name,
+      f.body, f.tags, f.attachments, p.created_at, f.updated_at,
+      ${pageInSql ? "COUNT(*) OVER () AS result_count," : ""}
+      ${tokenMatchCountExpression} AS matched_token_count,
+      ${titleMatchCountExpression} AS title_matched_token_count,
+      ${pageInSql ? "1" : exactPhraseExpression} AS exact_phrase_match,
+      ${exactPageCodeRank(query, scope)} AS exact_page_code
+    ${from}
     ORDER BY
       exact_page_code DESC,
       exact_phrase_match DESC,
       title_matched_token_count DESC,
       matched_token_count DESC,
-      datetime(f.updated_at) DESC
-    LIMIT ${Math.max(limit * 10, 300)}
+      datetime(f.updated_at) DESC,
+      datetime(p.created_at) DESC,
+      f.page_id ASC
+    ${pageInSql ? `LIMIT ${window.limit} OFFSET ${window.offset}` : ""}
   `);
 
-  return rows
-    .filter((row) => rowMatchesAdvancedFilters(row, scope))
-    .map((row): SearchResult & { matchedTokenCount: number } => {
+  const matches = rows
+    .filter(row => rowMatchesAdvancedFilters(row, scope))
+    .map(row => {
       const searchableText = searchableTextForScope(row, scope.fields);
       const matchedTokenCount = countMatchedTokens(tokens, searchableText);
-      const titleMatchedTokenCount = countMatchedTokens(tokens, row.title);
-      const attachmentMatchedTokenCount = countMatchedTokens(tokens, row.attachments);
-      return {
-        pageId: row.page_id,
-        projectId: "workspace",
-        notebookId: row.notebook_id,
-        title: row.title,
-        projectName: "Notebooks",
-        notebookName: row.notebook_name,
-        ...present(row),
-        updatedAt: row.updated_at,
-        matchType: titleMatchedTokenCount >= minimumMatchCount ? "title" : attachmentMatchedTokenCount >= minimumMatchCount ? "attachment" : "content",
-        score: Number(row.exact_page_code) === 1 ? 9 : scoreFtsResult({
-          query,
-          tokens,
-          title: row.title,
-          searchableText,
-          bm25Score: 0,
-        }),
-        matchedTokenCount,
-      };
+      const score = Number(row.exact_page_code) === 1 ? 9 : scoreFtsResult({
+        query, tokens, title: row.title, searchableText, bm25Score: 0,
+      });
+      return { row, score, matchedTokenCount };
     })
-    .filter((result) => result.matchedTokenCount >= minimumMatchCount)
-    .sort((a, b) => b.score - a.score || Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-    .slice(0, limit)
-    .map((result) => ({
-      pageId: result.pageId,
-      projectId: result.projectId,
-      notebookId: result.notebookId,
-      title: result.title,
-      projectName: result.projectName,
-      notebookName: result.notebookName,
-      snippet: result.snippet,
-      snippetField: result.snippetField,
-      highlights: result.highlights,
-      updatedAt: result.updatedAt,
-      matchType: result.matchType,
-      score: result.score,
-    }));
+    .filter(hit => hit.matchedTokenCount >= minimumMatchCount)
+    .sort((a, b) => b.score - a.score
+      || Date.parse(b.row.updated_at) - Date.parse(a.row.updated_at)
+      || Date.parse(b.row.created_at) - Date.parse(a.row.created_at)
+      || a.row.page_id.localeCompare(b.row.page_id));
+
+  let total = matches.length;
+  if (pageInSql) {
+    // An offset past the last result has no window row carrying the count.
+    if (!rows.length && window.offset) total = Number(queryOne(`SELECT COUNT(*) AS total ${from}`)?.total ?? 0);
+    else total = Number(rows[0]?.result_count ?? matches.length);
+  }
+  const batch = pageInSql ? matches : matches.slice(window.offset, window.offset + window.limit);
+  const results = batch.map(({ row, score }): SearchResult => ({
+    pageId: row.page_id,
+    projectId: "workspace",
+    notebookId: row.notebook_id,
+    title: row.title,
+    projectName: "Notebooks",
+    notebookName: row.notebook_name,
+    ...present(row),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    matchType: countMatchedTokens(tokens, row.title) >= minimumMatchCount ? "title"
+      : countMatchedTokens(tokens, row.attachments) >= minimumMatchCount ? "attachment" : "content",
+    score,
+  }));
+  return { results, total };
 }
 
-function searchFast(userId: string, query: string, limit: number, scope: SearchScope) {
-  const exactSubstringResults = searchExactSubstring(userId, query, limit, scope);
-  const strictResults = searchFts(userId, query, limit, "strict", "", undefined, scope);
-  const relaxedResults = searchFts(userId, query, limit, "relaxed", "", undefined, scope);
+function compareSearchResults(a: SearchResult, b: SearchResult) {
+  return b.score - a.score
+    || Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
+    || Date.parse(b.createdAt) - Date.parse(a.createdAt)
+    || a.pageId.localeCompare(b.pageId);
+}
+
+function searchFast(userId: string, query: string, scope: SearchScope) {
+  const exactSubstringResults = searchExactSubstring(userId, query, scope);
+  const strictResults = searchFts(userId, query, "strict", "", undefined, scope);
+  const relaxedResults = searchFts(userId, query, "relaxed", "", undefined, scope);
   return mergeSearchResults(mergeSearchResults(exactSubstringResults, strictResults), relaxedResults)
-    .sort((a, b) => b.score - a.score || Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-    .slice(0, limit);
+    .sort(compareSearchResults);
 }
 
-function searchApproximate(userId: string, query: string, limit: number, scope: SearchScope): SearchResult[] {
+function searchApproximate(userId: string, query: string, scope: SearchScope): SearchResult[] {
   const tokens = tokenize(query);
   if (!tokens.length) return [];
 
@@ -302,20 +319,19 @@ function searchApproximate(userId: string, query: string, limit: number, scope: 
   if (!match) return [];
 
   const matchTokens = uniqueIds(expansions.flatMap((expansion) => expansion.terms));
-  return searchFts(userId, query, limit, "approx", match, matchTokens, scope).map((result) => ({
+  return searchFts(userId, query, "approx", match, matchTokens, scope).map((result) => ({
     ...result,
     matchType: "fuzzy",
   }));
 }
 
-function searchFts(userId: string, query: string, limit: number, mode: SearchFtsMode, customMatch = "", matchTokens?: string[], scope: SearchScope = {}): SearchResult[] {
+function searchFts(userId: string, query: string, mode: SearchFtsMode, customMatch = "", matchTokens?: string[], scope: SearchScope = {}): SearchResult[] {
   const queryTokens = tokenize(query);
   const tokens = matchTokens?.length ? matchTokens : queryTokens;
   const present = createSearchPresentation(query, tokens, scope);
   const match = buildScopedFtsQuery(customMatch || buildFtsQuery(queryTokens, mode === "strict" ? "strict" : "relaxed"), scope.fields);
   if (!match) return [];
   const literal = `%${query.toLowerCase()}%`;
-  const queryLimit = mode === "strict" ? limit : mode === "approx" ? Math.max(limit * 6, 120) : Math.max(limit * 4, 60);
   const accessCondition = searchAccessCondition(userId, "n", "nm");
   const notebookCondition = scope.notebookId ? `AND f.notebook_id = ${sql(scope.notebookId)}` : "";
   const advancedCondition = advancedSearchSqlCondition(scope);
@@ -328,6 +344,7 @@ function searchFts(userId: string, query: string, limit: number, mode: SearchFts
       f.body,
       f.tags,
       f.attachments,
+      p.created_at,
       f.updated_at,
       bm25(search_pages_fts, 0.0, 0.0, 8.0, 2.0, 2.0, 3.0, 0.0) AS bm25_score,
       CASE
@@ -336,6 +353,7 @@ function searchFts(userId: string, query: string, limit: number, mode: SearchFts
         ELSE 'content'
       END AS match_type
     FROM search_pages_fts f
+    JOIN pages p ON p.id = f.page_id AND p.notebook_id = f.notebook_id
     JOIN notebooks n ON n.id = f.notebook_id
     LEFT JOIN notebook_members nm ON nm.notebook_id = n.id AND nm.user_id = ${sql(userId)}
     WHERE ${accessCondition}
@@ -344,8 +362,7 @@ function searchFts(userId: string, query: string, limit: number, mode: SearchFts
       AND search_pages_fts MATCH ${sql(match)}
     ORDER BY
       bm25_score ASC,
-      datetime(f.updated_at) DESC
-    LIMIT ${Math.max(1, Math.min(queryLimit, 300))}
+      datetime(f.updated_at) DESC, datetime(p.created_at) DESC, f.page_id ASC
   `);
 
   const minimumMatchCount = relaxedMinimumMatchCount(queryTokens.length);
@@ -364,6 +381,7 @@ function searchFts(userId: string, query: string, limit: number, mode: SearchFts
         projectName: "Notebooks",
         notebookName: row.notebook_name,
         ...present(row),
+        createdAt: row.created_at,
         updatedAt: row.updated_at,
         matchType: matchType as SearchMatchType,
         score: scoreFtsResult({
@@ -377,8 +395,7 @@ function searchFts(userId: string, query: string, limit: number, mode: SearchFts
       };
     })
     .filter((result) => mode === "strict" || result.matchedTokenCount >= minimumMatchCount)
-    .sort((a, b) => b.score - a.score || Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-    .slice(0, limit)
+    .sort(compareSearchResults)
     .map((result) => ({
       pageId: result.pageId,
       projectId: result.projectId,
@@ -389,13 +406,14 @@ function searchFts(userId: string, query: string, limit: number, mode: SearchFts
       snippet: result.snippet,
       snippetField: result.snippetField,
       highlights: result.highlights,
+      createdAt: result.createdAt,
       updatedAt: result.updatedAt,
       matchType: result.matchType,
       score: result.score,
     }));
 }
 
-function searchFilteredPages(userId: string, limit: number, scope: SearchScope): SearchResult[] {
+function searchFilteredPages(userId: string, window: SearchWindow, scope: SearchScope): SearchResultPage {
   const present = createSearchPresentation("", [], scope);
   const accessCondition = searchAccessCondition(userId, "n", "nm");
   const notebookCondition = scope.notebookId ? `AND f.notebook_id = ${sql(scope.notebookId)}` : "";
@@ -409,18 +427,20 @@ function searchFilteredPages(userId: string, limit: number, scope: SearchScope):
       f.body,
       f.tags,
       f.attachments,
+      p.created_at,
       f.updated_at
     FROM search_pages_fts f
+    JOIN pages p ON p.id = f.page_id AND p.notebook_id = f.notebook_id
     JOIN notebooks n ON n.id = f.notebook_id
     LEFT JOIN notebook_members nm ON nm.notebook_id = n.id AND nm.user_id = ${sql(userId)}
     WHERE ${accessCondition}
       ${notebookCondition}
       ${advancedCondition}
-    ORDER BY datetime(f.updated_at) DESC
-    LIMIT ${Math.max(250, Math.min(limit * 80, 2500))}
+    ORDER BY datetime(f.updated_at) DESC, datetime(p.created_at) DESC, f.page_id ASC
   `);
 
-  return rows.filter((row) => rowMatchesAdvancedFilters(row, scope)).slice(0, limit).map((row): SearchResult => {
+  const matches = rows.filter((row) => rowMatchesAdvancedFilters(row, scope));
+  const results = matches.slice(window.offset, window.offset + window.limit).map((row): SearchResult => {
     return {
       pageId: row.page_id,
       projectId: "workspace",
@@ -429,14 +449,16 @@ function searchFilteredPages(userId: string, limit: number, scope: SearchScope):
       projectName: "Notebooks",
       notebookName: row.notebook_name,
       ...present(row),
+      createdAt: row.created_at,
       updatedAt: row.updated_at,
       matchType: attachmentTermsMatch(scope.includeTerms ?? [], row.attachments) ? "attachment" : "content",
       score: 1,
     };
   });
+  return { results, total: matches.length };
 }
 
-function searchExactSubstring(userId: string, query: string, limit: number, scope: SearchScope): SearchResult[] {
+function searchExactSubstring(userId: string, query: string, scope: SearchScope): SearchResult[] {
   const normalizedQuery = normalizeSearchText(query);
   if (!normalizedQuery) return [];
   const present = createSearchPresentation(query, tokenize(query), scope);
@@ -453,17 +475,18 @@ function searchExactSubstring(userId: string, query: string, limit: number, scop
       f.body,
       f.tags,
       f.attachments,
+      p.created_at,
       f.updated_at,
       ${exactPageCodeRank(query, scope)} AS exact_page_code
     FROM search_pages_fts f
+    JOIN pages p ON p.id = f.page_id AND p.notebook_id = f.notebook_id
     JOIN notebooks n ON n.id = f.notebook_id
     LEFT JOIN notebook_members nm ON nm.notebook_id = n.id AND nm.user_id = ${sql(userId)}
     WHERE ${accessCondition}
       ${notebookCondition}
       ${advancedCondition}
       AND ${textExpression} LIKE ${sql(termCandidateLikePattern(query))} ESCAPE '\\'
-    ORDER BY exact_page_code DESC, datetime(f.updated_at) DESC
-    LIMIT ${Math.max(1, Math.min(limit * 10, 300))}
+    ORDER BY exact_page_code DESC, datetime(f.updated_at) DESC, datetime(p.created_at) DESC, f.page_id ASC
   `);
 
   return rows
@@ -480,13 +503,13 @@ function searchExactSubstring(userId: string, query: string, limit: number, scop
         projectName: "Notebooks",
         notebookName: row.notebook_name,
         ...present(row),
+        createdAt: row.created_at,
         updatedAt: row.updated_at,
         matchType: titleMatch ? "title" : attachmentMatch ? "attachment" : "content",
         score: Number(row.exact_page_code) === 1 ? 9 : titleMatch ? 8 : attachmentMatch ? 6 : 5,
       };
     })
-    .sort((a, b) => b.score - a.score || Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-    .slice(0, limit);
+    .sort(compareSearchResults);
 }
 
 function expandSearchToken(token: string): TokenExpansion {

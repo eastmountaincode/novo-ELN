@@ -34,19 +34,15 @@ import {
 import { PageReferenceContext } from "@/features/pages/PageReferenceContext";
 import { useLivePageReferenceLabels } from "@/features/pages/useLivePageReferenceLabels";
 import { SearchOverlay } from "@/features/search/SearchOverlay";
+import { usePageSearch } from "@/features/search/usePageSearch";
 import {
   emptySearchAdvancedFilters,
-  hasApproximateSearchBasis,
-  hasSearchResultCriteria,
-  mergeSearchResultLists,
-  searchApiUrl,
-  searchCacheKey,
   type HydratedSearchResult,
   type SearchAdvancedFilters,
 } from "@/features/search/searchModel";
 import { UnifiedSidebar } from "@/features/sidebar/UnifiedSidebar";
 import { normalizeTagList } from "@/lib/tags";
-import type { Notebook, PageEntry, Project, SearchResult, Workspace } from "@/lib/types";
+import type { Notebook, PageEntry, Project, Workspace } from "@/lib/types";
 import { NameModal, type NameDialogState } from "@/features/workspace/NameModal";
 import { NotebookDeleteModal } from "@/features/workspace/modals/NotebookDeleteModal";
 import { PageDeleteModal } from "@/features/workspace/modals/PageDeleteModal";
@@ -105,10 +101,6 @@ export default function Home() {
   const [query, setQuery] = useState("");
   const [searchFilters, setSearchFilters] = useState<SearchAdvancedFilters>(emptySearchAdvancedFilters);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchApproxLoading, setSearchApproxLoading] = useState(false);
-  const lastSearchKeyRef = useRef("");
   const [loadingPageId, setLoadingPageId] = useState("");
   const [creatingPage, setCreatingPage] = useState(false);
   const [deletingPage, setDeletingPage] = useState(false);
@@ -451,79 +443,8 @@ export default function Home() {
   const referenceLabel = useLivePageReferenceLabels(activeView === "project" ? selectedPage?.body ?? "" : "",
     JSON.stringify([workspace?.user.id, selectedPage?.id]), workspaceReferenceTarget);
 
-  const hydratedSearchResults = useMemo<HydratedSearchResult[]>(() => {
-    return searchResults.map((result) => ({ ...result, ...pageLookup.get(result.pageId) }));
-  }, [pageLookup, searchResults]);
-
-  const closeSearch = useCallback(() => {
-    setSearchOpen(false);
-    setSearchLoading(false);
-    setSearchApproxLoading(false);
-  }, []);
-
-  useEffect(() => {
-    if (!searchOpen) return;
-    const trimmed = query.trim();
-    const filterActive = hasSearchResultCriteria(searchFilters);
-    const searchKey = pageCodeRevision + "/" + searchCacheKey({ query: trimmed, filters: searchFilters });
-    if (lastSearchKeyRef.current === searchKey) {
-      setSearchLoading(false);
-      setSearchApproxLoading(false);
-      return;
-    }
-    let active = true;
-    const fastController = new AbortController();
-    const approxController = new AbortController();
-    const timeout = window.setTimeout(async () => {
-      if (!trimmed && !filterActive) {
-        setSearchResults([]);
-        setSearchLoading(false);
-        setSearchApproxLoading(false);
-        lastSearchKeyRef.current = searchKey;
-        return;
-      }
-
-      setSearchLoading(true);
-      setSearchApproxLoading(false);
-      try {
-        const response = await fetch(searchApiUrl({ query: trimmed, limit: 30, mode: "fast", filters: searchFilters }), { signal: fastController.signal });
-        if (!active) return;
-        if (!response.ok) {
-          setSearchResults([]);
-          return;
-        }
-        const body = (await response.json()) as { results: SearchResult[] };
-        setSearchResults(body.results);
-        lastSearchKeyRef.current = searchKey;
-      } catch {
-        if (!fastController.signal.aborted) setSearchResults([]);
-        return;
-      } finally {
-        if (active) setSearchLoading(false);
-      }
-
-      if (!active) return;
-      if (!hasApproximateSearchBasis(trimmed, searchFilters)) return;
-      setSearchApproxLoading(true);
-      try {
-        const response = await fetch(searchApiUrl({ query: trimmed, limit: 30, mode: "approx", filters: searchFilters }), { signal: approxController.signal });
-        if (!active || !response.ok) return;
-        const body = (await response.json()) as { results: SearchResult[] };
-        setSearchResults((current) => mergeSearchResultLists(current, body.results).slice(0, 30));
-      } catch {
-        // Approximate search is best-effort; keep the fast indexed results visible.
-      } finally {
-        if (active) setSearchApproxLoading(false);
-      }
-    }, 180);
-
-    return () => {
-      active = false;
-      fastController.abort();
-      approxController.abort();
-      window.clearTimeout(timeout);
-    };
-  }, [query, searchFilters, searchOpen, pageCodeRevision]);
+  const search = usePageSearch({ open: searchOpen, query, filters: searchFilters, pageLookup, pageCodeRevision });
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
 
   useEffect(() => {
     if (!searchOpen) return;
@@ -1375,9 +1296,7 @@ export default function Home() {
             advancedFilters={searchFilters}
             setAdvancedFilters={setSearchFilters}
             availableTags={searchTagSuggestions}
-            loading={searchLoading}
-            approxLoading={searchApproxLoading}
-            results={hydratedSearchResults}
+            search={search}
             onClose={closeSearch}
             selectResult={selectSearchResult}
           />

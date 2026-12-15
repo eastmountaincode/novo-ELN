@@ -7,19 +7,15 @@ import { pageScrollDelta, type PageSelectionSource } from "@/features/pages/page
 import { sortNotebookPages, type PageSortKey } from "@/features/pages/pageSorting";
 import { getPageStatusLabel, PAGE_STATUS_OPTIONS, StatusDot } from "@/features/pages/PageStatus";
 import { SearchOverlay } from "@/features/search/SearchOverlay";
+import { usePageSearch } from "@/features/search/usePageSearch";
 import {
   emptySearchAdvancedFilters,
-  hasApproximateSearchBasis,
-  hasSearchResultCriteria,
-  mergeSearchResultLists,
-  searchApiUrl,
-  searchCacheKey,
   type HydratedSearchResult,
   type SearchAdvancedFilters,
 } from "@/features/search/searchModel";
 import { readStoredSortKey, writeStoredSortKey } from "@/lib/clientSorting";
 import { normalizeTagList } from "@/lib/tags";
-import type { Notebook, PageEntry, PageStatus, Project, SearchResult } from "@/lib/types";
+import type { Notebook, PageEntry, PageStatus, Project } from "@/lib/types";
 import { projectColor } from "@/lib/workspaceDisplay";
 
 const DEFAULT_PAGE_SORT = { key: "updated", label: "Date updated" } as const;
@@ -43,12 +39,8 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
   const [selectedStatuses, setSelectedStatuses] = useState<PageStatus[]>([]);
   const [notebookQuery, setNotebookQuery] = useState("");
   const [notebookSearchFilters, setNotebookSearchFilters] = useState<SearchAdvancedFilters>(emptySearchAdvancedFilters);
-  const [notebookSearchResults, setNotebookSearchResults] = useState<SearchResult[]>([]);
-  const [notebookSearchLoading, setNotebookSearchLoading] = useState(false);
-  const [notebookSearchApproxLoading, setNotebookSearchApproxLoading] = useState(false);
   const [notebookSearchOpen, setNotebookSearchOpen] = useState(false);
   const [searchNotebookId, setSearchNotebookId] = useState(selectedNotebook?.id);
-  const lastNotebookSearchKeyRef = useRef("");
   const sortOptionsRef = useRef<HTMLDivElement>(null);
   const filterOptionsRef = useRef<HTMLDivElement>(null);
   const pageListRef = useRef<HTMLDivElement>(null);
@@ -77,23 +69,21 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
     }
     return lookup;
   }, [selectedNotebook, selectedProject]);
-  const hydratedNotebookSearchResults = useMemo<HydratedSearchResult[]>(() => {
-    return notebookSearchResults.map((result) => ({ ...result, ...notebookPageLookup.get(result.pageId) }));
-  }, [notebookPageLookup, notebookSearchResults]);
+  const notebookSearch = usePageSearch({
+    open: notebookSearchOpen && Boolean(selectedNotebook),
+    query: notebookQuery,
+    filters: notebookSearchFilters,
+    notebookId: selectedNotebook?.id,
+    pageLookup: notebookPageLookup,
+    pageCodeRevision,
+  });
 
   if (searchNotebookId !== selectedNotebook?.id) {
     setSearchNotebookId(selectedNotebook?.id);
     setNotebookQuery("");
     setNotebookSearchFilters(emptySearchAdvancedFilters());
-    setNotebookSearchResults([]);
-    setNotebookSearchLoading(false);
-    setNotebookSearchApproxLoading(false);
     setNotebookSearchOpen(false);
   }
-
-  useEffect(() => {
-    lastNotebookSearchKeyRef.current = "";
-  }, [searchNotebookId]);
 
   useEffect(() => {
     writeStoredSortKey(PAGE_SORT_STORAGE_KEY, preferredSortKey);
@@ -164,71 +154,6 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [filterOptionsOpen]);
-
-  useEffect(() => {
-    if (!notebookSearchOpen) return;
-    const notebookId = selectedNotebook?.id;
-    const trimmed = notebookQuery.trim();
-    const filterActive = hasSearchResultCriteria(notebookSearchFilters);
-    const searchKey = pageCodeRevision + "/" + searchCacheKey({ query: trimmed, filters: notebookSearchFilters, notebookId });
-    if (lastNotebookSearchKeyRef.current === searchKey) {
-      setNotebookSearchLoading(false);
-      setNotebookSearchApproxLoading(false);
-      return;
-    }
-    let active = true;
-    const fastController = new AbortController();
-    const approxController = new AbortController();
-    const timeout = window.setTimeout(async () => {
-      if (!notebookId || (!trimmed && !filterActive)) {
-        setNotebookSearchResults([]);
-        setNotebookSearchLoading(false);
-        setNotebookSearchApproxLoading(false);
-        lastNotebookSearchKeyRef.current = searchKey;
-        return;
-      }
-
-      setNotebookSearchLoading(true);
-      setNotebookSearchApproxLoading(false);
-      try {
-        const response = await fetch(searchApiUrl({ query: trimmed, limit: 20, mode: "fast", notebookId, filters: notebookSearchFilters }), { signal: fastController.signal });
-        if (!active) return;
-        if (!response.ok) {
-          setNotebookSearchResults([]);
-          return;
-        }
-        const body = (await response.json()) as { results: SearchResult[] };
-        setNotebookSearchResults(body.results);
-        lastNotebookSearchKeyRef.current = searchKey;
-      } catch {
-        if (!fastController.signal.aborted) setNotebookSearchResults([]);
-        return;
-      } finally {
-        if (active) setNotebookSearchLoading(false);
-      }
-
-      if (!active) return;
-      if (!hasApproximateSearchBasis(trimmed, notebookSearchFilters)) return;
-      setNotebookSearchApproxLoading(true);
-      try {
-        const response = await fetch(searchApiUrl({ query: trimmed, limit: 20, mode: "approx", notebookId, filters: notebookSearchFilters }), { signal: approxController.signal });
-        if (!active || !response.ok) return;
-        const body = (await response.json()) as { results: SearchResult[] };
-        setNotebookSearchResults((current) => mergeSearchResultLists(current, body.results).slice(0, 20));
-      } catch {
-        // Approximate search is best-effort; keep the fast indexed results visible.
-      } finally {
-        if (active) setNotebookSearchApproxLoading(false);
-      }
-    }, 180);
-
-    return () => {
-      active = false;
-      fastController.abort();
-      approxController.abort();
-      window.clearTimeout(timeout);
-    };
-  }, [notebookQuery, notebookSearchFilters, notebookSearchOpen, selectedNotebook?.id, pageCodeRevision]);
 
   useEffect(() => {
     if (collapsed || !selectedProject || !selectedNotebook || sortedPages.length < 2) return;
@@ -316,8 +241,6 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
 
   function closeNotebookSearch() {
     setNotebookSearchOpen(false);
-    setNotebookSearchLoading(false);
-    setNotebookSearchApproxLoading(false);
   }
 
   if (collapsed) {
@@ -582,9 +505,7 @@ export function PagesSidebar({ selectedProject, selectedNotebook, selectedPage, 
         advancedFilters={notebookSearchFilters}
         setAdvancedFilters={setNotebookSearchFilters}
         availableTags={searchTagSuggestions}
-        loading={notebookSearchLoading}
-        approxLoading={notebookSearchApproxLoading}
-        results={hydratedNotebookSearchResults}
+        search={notebookSearch}
         scopeNotebook={selectedNotebook}
         onClose={closeNotebookSearch}
         selectResult={selectNotebookSearchResult}

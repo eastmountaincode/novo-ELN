@@ -2,6 +2,7 @@
 
 import { Check, Search, SlidersHorizontal, Tag, X } from "lucide-react";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { PageSearch } from "./usePageSearch";
 import { legacyTitleParts } from "@/lib/pageCodeConflicts";
 import { splitSearchPageCode } from "@/lib/searchPresentation";
 import type { Notebook, SearchMatchRange } from "@/lib/types";
@@ -11,7 +12,6 @@ import {
   DEFAULT_SEARCH_FIELDS,
   emptySearchAdvancedFilters,
   hasSearchAdvancedFilters,
-  hasSearchResultCriteria,
   searchFilterCount,
   type HydratedSearchResult,
   type SearchAdvancedFilters,
@@ -66,15 +66,14 @@ function AdvancedTermInput({ label, terms, value, setValue, addTerm, removeTerm 
   );
 }
 
-export function SearchOverlay({ query, setQuery, advancedFilters, setAdvancedFilters, availableTags, loading, approxLoading, results, scopeNotebook, onClose, selectResult }: { query: string; setQuery: (value: string) => void; advancedFilters: SearchAdvancedFilters; setAdvancedFilters: (value: SearchAdvancedFilters | ((current: SearchAdvancedFilters) => SearchAdvancedFilters)) => void; availableTags: string[]; loading: boolean; approxLoading: boolean; results: HydratedSearchResult[]; scopeNotebook?: Notebook; onClose: () => void; selectResult: (result: HydratedSearchResult) => void }) {
+export function SearchOverlay({ query, setQuery, advancedFilters, setAdvancedFilters, availableTags, search, scopeNotebook, onClose, selectResult }: { query: string; setQuery: (value: string) => void; advancedFilters: SearchAdvancedFilters; setAdvancedFilters: (value: SearchAdvancedFilters | ((current: SearchAdvancedFilters) => SearchAdvancedFilters)) => void; availableTags: string[]; search: PageSearch; scopeNotebook?: Notebook; onClose: () => void; selectResult: (result: HydratedSearchResult) => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [tagQuery, setTagQuery] = useState("");
   const [includeInput, setIncludeInput] = useState("");
   const [excludeInput, setExcludeInput] = useState("");
-  const trimmedQuery = query.trim();
   const filtersActive = hasSearchAdvancedFilters(advancedFilters);
-  const searchActive = Boolean(trimmedQuery || hasSearchResultCriteria(advancedFilters));
+  const shown = search.results.length;
   const scopeColor = scopeNotebook ? projectColor(scopeNotebook) : undefined;
   const placeholder = scopeNotebook ? `Search pages and attachments within ${scopeNotebook.name}` : "Search pages and attachments";
   const emptyStateText = scopeNotebook ? `Start typing to search page titles, page text, tags, and attachment names within ${scopeNotebook.name}.` : "Start typing to search page titles, page text, tags, and attachment names.";
@@ -182,6 +181,11 @@ export function SearchOverlay({ query, setQuery, advancedFilters, setAdvancedFil
                 Clear filters
               </button>
             ) : null}
+            <p role="status" className="ml-auto text-xs tabular-nums text-slate-400">
+              {shown > 0 && (search.hasMore
+                ? `Showing ${shown} of ${search.total} results`
+                : `${shown} ${shown === 1 ? "result" : "results"}`)}
+            </p>
           </div>
           {advancedOpen ? (
             <div className="mt-3 grid gap-3 border border-white/10 bg-white/[0.03] p-3">
@@ -265,9 +269,9 @@ export function SearchOverlay({ query, setQuery, advancedFilters, setAdvancedFil
             </div>
           ) : null}
         </div>
-        <div className="overflow-y-auto scroll-contained p-5">
-          {searchActive ? (
-            <SearchResultList loading={loading} approxLoading={approxLoading} results={results} selectResult={selectResult} />
+        <div key={search.key} className="overflow-y-auto scroll-contained p-5 [overflow-anchor:none]">
+          {search.active ? (
+            <SearchResultList search={search} selectResult={selectResult} />
           ) : (
             <div className="border border-white/10 bg-white/[0.03] p-5 text-sm text-slate-400">
               {emptyStateText}
@@ -279,25 +283,31 @@ export function SearchOverlay({ query, setQuery, advancedFilters, setAdvancedFil
   );
 }
 
-
-function SearchResultList({ loading, approxLoading, results, selectResult }: { loading: boolean; approxLoading?: boolean; results: HydratedSearchResult[]; selectResult: (result: HydratedSearchResult) => void }) {
-  if (loading) return <p className="p-3 text-sm text-slate-400">Searching...</p>;
-  if (!results.length) return <p className="p-3 text-sm text-slate-400">{approxLoading ? "Looking for approximate matches..." : "No matching pages."}</p>;
+function SearchResultList({ search, selectResult }: { search: PageSearch; selectResult: (result: HydratedSearchResult) => void }) {
+  const { results, pending, failed, hasMore, loadMore } = search;
+  if (!results.length && !failed) {
+    return <p role="status" className="p-3 text-sm text-slate-400">{pending ? "Searching..." : "No matching pages."}</p>;
+  }
   return (
     <>
-      <p role="status" className="sr-only">
-        {results.length === 1 ? "1 matching page" : `Showing ${results.length} matching pages`}
-      </p>
       <ul className="space-y-2">
-        {results.map((result) => (
-          <SearchResultButton
-            key={result.pageId}
-            result={result}
-            onClick={() => selectResult(result)}
-          />
+        {results.map(result => (
+          <SearchResultButton key={result.pageId} result={result} onClick={() => selectResult(result)} />
         ))}
       </ul>
-      {approxLoading ? <p className="p-3 text-sm text-slate-400">Looking for approximate matches...</p> : null}
+      {hasMore || failed ? (
+        <div className="mt-4 flex items-center justify-center gap-3">
+          {failed && <span role="alert" className="text-sm text-slate-300">Couldn’t load results.</span>}
+          <button
+            type="button"
+            disabled={pending}
+            onClick={loadMore}
+            className="h-8 min-w-24 cursor-pointer border border-white/15 px-3 text-sm font-medium text-slate-300 hover:border-white/25 hover:bg-white/5 hover:text-white disabled:cursor-wait disabled:text-slate-400"
+          >
+            {failed ? "Retry" : pending ? "Loading..." : "Load more"}
+          </button>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -346,8 +356,16 @@ function SearchResultButton({ result: hit, onClick }: { result: HydratedSearchRe
           </p>
         )}
         {result.matchType === "fuzzy" && <p>Approximate match</p>}
-        <p>Updated <time dateTime={result.updatedAt.includes("T") ? result.updatedAt : `${result.updatedAt.replace(" ", "T")}Z`}>{formatDateTime(result.updatedAt)}</time></p>
+        <div className="flex flex-wrap gap-x-5 gap-y-1">
+          <SearchDate label="Created" value={result.createdAt} />
+          <SearchDate label="Updated" value={result.updatedAt} />
+        </div>
       </div>
     </li>
   );
+}
+
+function SearchDate({ label, value }: { label: string; value: string }) {
+  const dateTime = value.includes("T") ? value : `${value.replace(" ", "T")}Z`;
+  return <span>{label} <time dateTime={dateTime}>{formatDateTime(value)}</time></span>;
 }
